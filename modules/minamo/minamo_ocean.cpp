@@ -1,6 +1,7 @@
 #include "minamo_ocean.h"
 #include "core/object/class_db.h"
 #include "servers/rendering/rendering_device.h"
+#include <chrono>
 using namespace minamo;
 void MinamoOcean::_bind_methods() {
   ClassDB::bind_method(D_METHOD("configure", "resolution", "extended", "seed"),
@@ -8,6 +9,12 @@ void MinamoOcean::_bind_methods() {
   ClassDB::bind_method(D_METHOD("add_weather", "time", "wind_speed", "fetch_m",
                                 "direction", "swells"),
                        &MinamoOcean::add_weather);
+  ClassDB::bind_method(D_METHOD("request_live_swell", "swell", "revision"),
+                       &MinamoOcean::request_live_swell);
+  ClassDB::bind_method(D_METHOD("advance_live_swell", "time"),
+                       &MinamoOcean::advance_live_swell);
+  ClassDB::bind_method(D_METHOD("live_swell_state"),
+                       &MinamoOcean::live_swell_state);
   ClassDB::bind_method(D_METHOD("inject", "center", "time", "radius",
                                 "amplitude", "wavelength", "speed", "life"),
                        &MinamoOcean::inject);
@@ -30,7 +37,7 @@ void MinamoOcean::_bind_methods() {
 }
 bool MinamoOcean::configure(int n, bool extended, int64_t seed) {
   std::lock_guard<std::mutex> lock(guard);
-  if (shader.is_valid() || n < 64 || n > 512 || (n & (n - 1)))
+  if (shader.is_valid() || live_enabled || n < 64 || n > 512 || (n & (n - 1)))
     return false;
   sea = std::make_unique<Surface>(n, extended, uint32_t(seed));
   return true;
@@ -38,7 +45,7 @@ bool MinamoOcean::configure(int n, bool extended, int64_t seed) {
 bool MinamoOcean::add_weather(double t, double speed, double fetch,
                               double angle, const PackedVector3Array &swells) {
   std::lock_guard<std::mutex> lock(guard);
-  if (!sea || !std::isfinite(speed + fetch + angle) || speed < 0 ||
+  if (!sea || live_enabled || !std::isfinite(speed + fetch + angle) || speed < 0 ||
       fetch <= 0 || speed > 150 || swells.size() > 8)
     return false;
   Weather w{speed, fetch, angle, {}};
@@ -47,8 +54,101 @@ bool MinamoOcean::add_weather(double t, double speed, double fetch,
       return false;
     w.swells.push_back({s.x, s.y, s.z});
   }
+  if (!sea->timeline.add(t, w))
+    return false;
+  if (sea->timeline.keys.size() == 1) {
+    live_baseline = w;
+    live_settled = {0, swells.size() == 1 ? swells[0] : Vector3()};
+  }
   sea->cached = -1e100;
-  return sea->timeline.add(t, w);
+  return true;
+}
+
+bool MinamoOcean::request_live_swell(Vector3 swell, int64_t revision) {
+  std::lock_guard<std::mutex> lock(guard);
+  // The live slot is deliberately separate from a prerecorded weather timeline.
+  // This operation takes the current single-preset wind sea as immutable input.
+  if (!sea || (!live_enabled && (sea->timeline.keys.size() != 1 ||
+                                 live_baseline.swells.size() != 1)) ||
+      revision <= live_revision || !swell.is_finite() || swell.x < 0 || swell.y <= 0)
+    return false;
+  live_enabled = true;
+  live_revision = revision;
+  live_queued = LiveRequest{revision, swell};
+  return true;
+}
+
+void MinamoOcean::live_invalidate() {
+  sea->cached = -1e100;
+  // Recycled vector addresses must not masquerade as the previously uploaded modes.
+  uploaded[0] = uploaded[1] = nullptr;
+}
+
+void MinamoOcean::advance_live_swell(double t) {
+  std::lock_guard<std::mutex> lock(guard);
+  if (!sea || !std::isfinite(t) || t < live_time)
+    return;
+  live_time = t;
+  if (!live_enabled)
+    return;
+  auto &timeline = sea->timeline;
+  if (live_target && t >= live_end) {
+    timeline.keys.erase(timeline.keys.begin());
+    live_settled = *live_target;
+    live_target.reset();
+    live_invalidate();
+  }
+  // Never build or interleave another transition while one is active.
+  if (live_target)
+    return;
+  if (live_preparing && live_modes.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+    auto ready_modes = live_modes.get();
+    const auto ready_request = *live_preparing;
+    live_preparing.reset();
+    // A later edit superseded the in-flight worker; do not display stale settings.
+    if (!live_queued) {
+      constexpr double transition_seconds = 3.5;
+      live_end = t + transition_seconds;
+      timeline.keys.front().time = t;
+      timeline.keys.push_back({live_end, std::move(ready_modes)});
+      live_target = ready_request;
+      live_invalidate();
+      return;
+    }
+  }
+  if (!live_preparing && live_queued) {
+    live_preparing = *live_queued;
+    live_queued.reset();
+    if (live_preparing->swell == live_settled.swell) {
+      live_settled = *live_preparing;
+      live_preparing.reset();
+      return;
+    }
+    Weather w = live_baseline;
+    const auto s = live_preparing->swell;
+    w.swells[0] = {s.x, s.y, s.z};
+    // Build off-thread, with no RenderingDevice use and no pointer to Surface.
+    live_modes = std::async(std::launch::async,
+        [w, n = timeline.n, bands = timeline.bs, seed = timeline.seed]() {
+          return build(w, n, bands, seed);
+        });
+  }
+}
+
+Dictionary MinamoOcean::live_swell_state() {
+  std::lock_guard<std::mutex> lock(guard);
+  Dictionary state;
+  if (!sea || sea->timeline.keys.empty() || live_baseline.swells.size() != 1)
+    return state;
+  state["revision"] = live_settled.revision;
+  state["settled"] = live_settled.swell;
+  state["has_target"] = live_target.has_value();
+  state["target_revision"] = live_target ? live_target->revision : live_settled.revision;
+  state["target"] = live_target ? live_target->swell : live_settled.swell;
+  state["mix"] = live_target ? sea->timeline.at(live_time).mix : 0.0f;
+  state["queued"] = live_preparing.has_value() || live_queued.has_value();
+  state["seconds"] = previous >= 0 ? previous : live_time;
+  return state;
 }
 bool MinamoOcean::inject(Vector2 center, double t, double radius,
                          double amplitude, double wavelength, double speed,
