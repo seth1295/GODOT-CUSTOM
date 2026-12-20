@@ -4,7 +4,13 @@ render_mode unshaded,cull_disabled,depth_draw_always,fog_disabled;
 uniform sampler2D background : hint_screen_texture,filter_linear,repeat_disable;
 uniform sampler2D depth_tex : hint_depth_texture,filter_nearest,repeat_disable;
 uniform float camera_side=1.;
-uniform float quality=1.;
+uniform bool sky_enabled=false;
+uniform sampler2D radiance_tex : filter_linear_mipmap,repeat_enable;
+vec3 env_sky(vec3 r,float roughness){
+ if(!sky_enabled){return sky_light(r);}
+ vec2 uv=vec2(atan(r.z,r.x)/TAU+.5,acos(clamp(r.y,.005,1.))/PI);
+ return textureLod(radiance_tex,uv,clamp(log2(1.+roughness*roughness*2048.),0.,9.)).rgb;
+}
 varying vec2 param;
 varying vec3 pos;
 varying float height;
@@ -73,10 +79,10 @@ void fragment(){
  float a=max(.0094,rough*rough);
  float nh=max(dot(n,normalize(sun-ray)),0.);
  float den=nh*nh*(a*a-1.)+1.;
- float glint=a*a/(3.14159*den*den)*.038;
+ float glint=a*a/(3.14159*den*den);
  vec3 color;
  if(under){
-  vec3 incoming=sky_light(transmitted)*1.777+vec3(8.)*pow(max(dot(transmitted,sun),0.),5000.);
+  vec3 incoming=env_sky(transmitted,rough*.65)*1.777+vec3(8.)*pow(max(dot(transmitted,sun),0.),5000.);
   color=mix(incoming,sea_light(reflected,1.),F);
  }else{
   float front=-VERTEX.z;
@@ -88,11 +94,13 @@ void fragment(){
   vec3 extinction=exp(-travel*(absorption+scattering));
   vec3 through=mix(sea_light(transmitted,0.),textureLod(background,uv,0.).rgb,extinction);
   through+=vec3(.03,.21,.14)*clamp(2.*height+.3,0.,1.)*pow(max(dot(ray,sun),0.),4.);
-  color=mix(through,sky_light(reflected)+vec3(1.,.94,.84)*glint,F);
+  color=mix(through,env_sky(reflected,rough),F);
+  float vh=max(dot(normalize(sun-ray),-ray),.001);
+  color+=vec3(4.1755,4.2322,3.8563)*glint*fresnel(vh,1.333)*.25/max(.08,dot(n,-ray));
   color=mix(color,vec3(.85,.94,.99)*(.55+.45*max(dot(n,sun),0.)),clamp(foam*.8,0.,1.));
   float mist=1.-exp(-distance_m*(.000045+rain*.0007));
-  color=mix(color,sky_light(ray),mist);
-  color=mix(color,vec3(.71,.83,.94),smoothstep(17000.,30600.,distance_m));
+  color=mix(color,env_sky(ray,.23),mist);
+  color=mix(color,env_sky(ray,.015),smoothstep(17000.,30600.,distance_m));
  }
  ALBEDO=clamp(color,vec3(0.),vec3(100.));
  ALPHA=1.;

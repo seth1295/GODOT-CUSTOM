@@ -21,11 +21,52 @@ const vec4 scales=vec4(250.,37.,7.3,1861.);
 // SURFACE_INCLUDE
 float hash(vec2 p){vec3 q=fract(p.xyx*vec3(.1031,.103,.0973));q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
 float phase_hg(float c,float g){return (1.-g*g)*.07957747/pow(max(.0001,1.+g*g-2.*g*c),1.5);}
-float focus_light(vec2 p,float h){
- vec4 a=textureLod(deriv_map,vec3(p/37.+shift[1],1.),0.);
- vec4 b=textureLod(deriv_map,vec3(p/7.3+shift[2],2.),0.);
- float compression=(a.z+a.w+.35*(b.z+b.w))*min(1.,h*.38);
- return clamp(1./(.24+abs(1.+compression))-.8,-.5,2.);
+layout(set=0,binding=6,std430) buffer Flux {uint photons[];};
+// Adapted from Minamo caustics.js. Scatter refracted RGB energy to a
+// horizontal receiver. Fixed point atomic add makes overlapping folds additive.
+const float focal=3.2;
+const float window_m=20.;
+int addr(ivec2 p,int channel){return (p.y*512+p.x)*3+channel;}
+void deposit(ivec2 p,int ch,float energy){
+ if(all(greaterThanEqual(p,ivec2(0))) && all(lessThan(p,ivec2(512))))
+  atomicAdd(photons[addr(p,ch)],uint(max(0.,round(energy*1024.))));
+}
+void scatter_light(ivec2 id){
+ vec3 incident=refract(-sun,vec3(0.,1.,0.),1./1.333);
+ vec2 src=(vec2(id)+.5)/1024.*24.-12.+cam.xz+incident.xz*focal/incident.y;
+ vec4 s=vec4(0.),d=vec4(0.);
+ for(int i=0;i<layers;i++){
+  vec3 uv=vec3(src/scales[i]+shift[i],float(i));
+  float weight=i==2?.31:1.;
+  s+=textureLod(deriv_map,uv,i==2?1.5:0.)*weight;
+  d+=textureLod(disp_map,uv,0.)*weight;
+ }
+ vec3 n=normalize(cross(vec3(d.w,s.y,1.+s.w),vec3(1.+s.z,s.x,d.w)));
+ float flux=max(0.,dot(n,sun))/max(.1,sun.y)*.36;
+ for(int ch=0;ch<3;ch++){
+  vec3 t=refract(-sun,n,1./(1.33+.003*float(ch)));
+  vec2 hit=src+d.xz+t.xz*(focal+d.y)/max(.05,-t.y);
+  vec2 uv=((hit-cam.xz)/window_m+.5)*512.-.5;
+  ivec2 p=ivec2(floor(uv));vec2 f=fract(uv);
+  deposit(p,ch,flux*(1.-f.x)*(1.-f.y));
+  deposit(p+ivec2(1,0),ch,flux*f.x*(1.-f.y));
+  deposit(p+ivec2(0,1),ch,flux*(1.-f.x)*f.y);
+  deposit(p+ivec2(1),ch,flux*f.x*f.y);
+ }
+}
+vec3 light_pixel(ivec2 p){
+ if(any(lessThan(p,ivec2(0)))||any(greaterThanEqual(p,ivec2(512))))return vec3(1.);
+ int k=addr(p,0);
+ return vec3(photons[k],photons[k+1],photons[k+2])/1024.;
+}
+vec3 focus_rgb(vec2 p,float depth){
+ if(steps<1)return vec3(0.);
+ vec3 v=refract(-sun,vec3(0.,1.,0.),1./1.333);
+ vec2 world=p-v.xz*focal/v.y;
+ vec2 uv=((world-cam.xz)/window_m+.5)*512.-.5;
+ ivec2 j=ivec2(floor(uv));vec2 f=fract(uv);
+ vec3 density=mix(mix(light_pixel(j),light_pixel(j+ivec2(1,0)),f.x),mix(light_pixel(j+ivec2(0,1)),light_pixel(j+ivec2(1)),f.x),f.y);
+ return clamp(density-1.,vec3(-.82),vec3(4.))*smoothstep(0.,.8,depth)*exp(-.26*abs(depth-focal));
 }
 vec3 medium(vec3 ray,vec3 col,float d,ivec2 px){
  float deep=max(-cam.y,0.);
@@ -41,17 +82,19 @@ vec3 medium(vec3 ray,vec3 col,float d,ivec2 px){
  for(int i=0;i<steps;i++){
   vec3 point=cam.xyz+ray*h*(float(i)+seed)/float(steps);
   vec2 surface=point.xz-incoming.xz*(point.y/incoming.y);
-  shaft+=focus_light(surface,max(0.,-point.y));
+  shaft+=focus_rgb(surface,max(0.,-point.y)).g;
  }
  vec3 hit=cam.xyz+ray*d;
  vec2 q=hit.xz-incoming.xz*(hit.y/incoming.y);
- vec3 caustic=vec3(focus_light(q-.012,-hit.y),focus_light(q,-hit.y),focus_light(q+.012,-hit.y));
+ vec3 caustic=focus_rgb(q,-hit.y);
  vec3 result=col*exp(-ext*d)*(1.+.56*caustic)+ambient+direct*(1.+shaft/float(max(1,steps)));
  return max(result,vec3(0.));
 }
 vec4 sample_at(ivec2 p){return imageLoad(scratch,clamp(p,ivec2(0),imageSize(scratch)-1));}
 void main(){
  ivec2 p=ivec2(gl_GlobalInvocationID.xy),size=imageSize(color_img);
+ if(stage==-2){int j=addr(p,0);photons[j]=0u;photons[j+1]=0u;photons[j+2]=0u;return;}
+ if(stage==-1){scatter_light(p);return;}
  if(any(greaterThanEqual(p,size)))return;
  vec2 uv=(vec2(p)+.5)/vec2(size);
  if(stage==0){

@@ -163,14 +163,16 @@ static const char *mip_source =
 bool MinamoOcean::gpu_init() {
   std::lock_guard<std::mutex> lock(guard);
   RD *rd = RD::get_singleton();
-  if (!rd || !sea || sea->timeline.n != 256 || sea->timeline.keys.empty() ||
-      shader.is_valid())
+  if (!rd || !sea || sea->timeline.keys.empty() || shader.is_valid())
     return false;
   String error;
   RD::ShaderStageSPIRVData stage;
   stage.shader_stage = RD::SHADER_STAGE_COMPUTE;
   stage.spirv = rd->shader_compile_spirv_from_source(
-      stage.shader_stage, kernel, RD::SHADER_LANGUAGE_GLSL, &error);
+      stage.shader_stage,
+      String(kernel).replace(
+          "GRID 256", String("GRID ") + String::num_int64(sea->timeline.n)),
+      RD::SHADER_LANGUAGE_GLSL, &error);
   ERR_FAIL_COND_V_MSG(stage.spirv.is_empty(), false, error);
   Vector<RD::ShaderStageSPIRVData> stages;
   stages.push_back(stage);
@@ -195,10 +197,11 @@ bool MinamoOcean::gpu_init() {
     release();
     return false;
   }
-  int layers = int(sea->timeline.bs.size()), pixels = layers * 65536;
+  int n = sea->timeline.n;
+  int layers = int(sea->timeline.bs.size()), pixels = layers * (n * n);
   RD::TextureFormat fmt;
   fmt.texture_type = RD::TEXTURE_TYPE_2D_ARRAY;
-  fmt.width = fmt.height = 256;
+  fmt.width = fmt.height = n;
   fmt.array_layers = layers;
   fmt.usage_bits = RD::TEXTURE_USAGE_STORAGE_BIT |
                    RD::TEXTURE_USAGE_SAMPLING_BIT |
@@ -216,7 +219,7 @@ bool MinamoOcean::gpu_init() {
       u.uniform_type = RD::UNIFORM_TYPE_IMAGE;
       fmt.format = i == 4 ? RD::DATA_FORMAT_R32G32B32A32_SFLOAT
                           : RD::DATA_FORMAT_R16G16B16A16_SFLOAT;
-      fmt.mipmaps = i > 4 ? 9 : 1;
+      fmt.mipmaps = i > 4 ? 1 + int(std::log2(n)) : 1;
       resources[i] = rd->texture_create(fmt, RD::TextureView());
     }
     if (!resources[i].is_valid()) {
@@ -225,7 +228,7 @@ bool MinamoOcean::gpu_init() {
     }
     if (i >= 5) {
       auto &views = mip_views[i - 5];
-      for (int lod = 0; lod < 9; lod++) {
+      for (int lod = 0; (1 << lod) <= n; lod++) {
         views[lod] = rd->texture_create_shared_from_slice(
             RD::TextureView(), resources[i], 0, lod, 1,
             RD::TEXTURE_SLICE_2D_ARRAY, layers);
@@ -268,6 +271,7 @@ void MinamoOcean::gpu_step(double t) {
   auto rd = RD::get_singleton();
   auto &tl = sea->timeline;
   auto frame = tl.at(t);
+  int n = tl.n;
   int layers = int(tl.bs.size());
   // Rebase long sessions in double precision, preserving conjugate phase.
   double base = floor(t / 128.) * 128.;
@@ -278,10 +282,10 @@ void MinamoOcean::gpu_step(double t) {
     uploaded[j] = src;
     std::vector<Mode> rotated;
     if (base != 0) {
-      rotated.assign(src, src + layers * 65536);
-      for (int i = 0; i < layers * 65536; i++) {
-        double k = hypot(i % 256 - 128, (i / 256) % 256 - 128) * tau /
-                   tl.bs[i / 65536].length;
+      rotated.assign(src, src + layers * (n * n));
+      for (int i = 0; i < layers * (n * n); i++) {
+        double k = hypot(i % n - n / 2, (i / n) % n - n / 2) * tau /
+                   tl.bs[i / (n * n)].length;
         auto phase = std::polar(
             1.f, float(std::remainder(float(sqrt(gravity * k)) * base, tau)));
         rotated[i].a *= phase;
@@ -290,7 +294,7 @@ void MinamoOcean::gpu_step(double t) {
       src = rotated.data();
     }
     static_assert(sizeof(Mode) == 16);
-    rd->buffer_update(resources[j], 0, layers * 65536 * sizeof(Mode), src);
+    rd->buffer_update(resources[j], 0, layers * (n * n) * sizeof(Mode), src);
   }
   epoch = base;
   struct Params {
@@ -314,19 +318,19 @@ void MinamoOcean::gpu_step(double t) {
     if (p.pass)
       rd->compute_list_add_barrier(list);
     rd->compute_list_set_push_constant(list, &p, sizeof(p));
-    rd->compute_list_dispatch(list, 256, layers,
+    rd->compute_list_dispatch(list, n, layers,
                               p.pass == 0 || p.pass == 3 ? 1 : 4);
   }
   rd->compute_list_end();
   rd->capture_timestamp("Minamo moments begin");
-  for (int lod = 0; lod < 8; lod++) {
+  for (int lod = 0; (1 << lod) < n; lod++) {
     // Each level reads the previous slice. End the list for RenderGraph
     // dependency tracking.
     auto cmd = rd->compute_list_begin();
     rd->compute_list_bind_compute_pipeline(cmd, mip_pipe);
     for (auto &sets : mip_sets) {
       rd->compute_list_bind_uniform_set(cmd, sets[lod], 0);
-      const int groups = ((128 >> lod) + 7) / 8;
+      const int groups = ((n >> (lod + 1)) + 7) / 8;
       rd->compute_list_dispatch(cmd, groups, groups, layers);
     }
     rd->compute_list_end();

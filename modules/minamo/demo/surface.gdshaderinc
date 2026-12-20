@@ -5,7 +5,7 @@ uniform sampler2DArray foam_map : filter_linear_mipmap,repeat_enable;
 uniform vec4 scales=vec4(250.,37.,7.3,1861.);
 uniform int layers=3;
 uniform float seconds=0.;
-uniform vec3 sun=vec3(0.35,0.42,-0.837);
+uniform vec3 sun=vec3(.55428135,.74180053,.37749723);
 uniform vec3 absorption=vec3(.42,.065,.025);
 uniform vec3 scattering=vec3(.02,.03,.045);
 uniform vec2 shift[4];
@@ -42,18 +42,20 @@ float packet(vec2 p){
  return result;
 }
 vec4 exact_bilinear(vec2 uv,int c){
- vec2 grid=fract(uv)*256.-.5, f=fract(grid);
+ int size=textureSize(disp_map,0).x;
+ vec2 grid=fract(uv)*float(size)-.5, f=fract(grid);
  ivec2 j=ivec2(floor(grid));
- vec4 a=texelFetch(disp_map,ivec3(j&ivec2(255),c),0);
- vec4 b=texelFetch(disp_map,ivec3((j+ivec2(1,0))&ivec2(255),c),0);
- vec4 d=texelFetch(disp_map,ivec3((j+ivec2(0,1))&ivec2(255),c),0);
- vec4 e=texelFetch(disp_map,ivec3((j+ivec2(1))&ivec2(255),c),0);
+ vec4 a=texelFetch(disp_map,ivec3(j&ivec2(size-1),c),0);
+ vec4 b=texelFetch(disp_map,ivec3((j+ivec2(1,0))&ivec2(size-1),c),0);
+ vec4 d=texelFetch(disp_map,ivec3((j+ivec2(0,1))&ivec2(size-1),c),0);
+ vec4 e=texelFetch(disp_map,ivec3((j+ivec2(1))&ivec2(size-1),c),0);
  return mix(mix(a,b,f.x),mix(d,e,f.x),f.y);
 }
 vec4 spline(vec2 uv){
- vec2 pos=fract(uv)*256.-.5,f=fract(pos),g=1.-f;
+ float grid_size=float(textureSize(disp_map,0).x);
+ vec2 pos=fract(uv)*grid_size-.5,f=fract(pos),g=1.-f;
  vec2 a=g*g*g/6.,b=(4.-6.*f*f+3.*f*f*f)/6.,c=(4.-6.*g*g+3.*g*g*g)/6.,d=f*f*f/6.;
- vec2 u=(floor(pos)-.5+b/(a+b))/256.,v=(floor(pos)+1.5+d/(c+d))/256.;
+ vec2 u=(floor(pos)-.5+b/(a+b))/grid_size,v=(floor(pos)+1.5+d/(c+d))/grid_size;
  return mix(mix(textureLod(disp_map,vec3(u,2.),0.),textureLod(disp_map,vec3(v.x,u.y,2.),0.),c.x+d.x),
  mix(textureLod(disp_map,vec3(u.x,v.y,2.),0.),textureLod(disp_map,vec3(v,2.),0.),c.x+d.x),c.y+d.y);
 }
