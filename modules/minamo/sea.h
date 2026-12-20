@@ -225,7 +225,7 @@ struct FFT {
         }
   }
   void evaluate(Grid &g, Frame frame, int c, double t, float chop) const {
-    std::vector<C> f(3 * n * n);
+    std::vector<C> f(4 * n * n);
     C I(0, 1);
     for (int z = 0; z < n; z++)
       for (int x = 0; x < n; x++) {
@@ -242,10 +242,14 @@ struct FFT {
         C h = p + q, vel = I * w * (p - q),
           xz = chop * C(float(v / k), float(-u / k));
         f[i] = xz * h;
-        f[i + n * n] = h + I * vel;
+        // Keep the exact Minamo packing at Nyquist. A mixed partial is
+        // not Hermitian along the wrap axes, so sharing this channel
+        // with vertical velocity changes the finest displacement.
+        f[i + n * n] = h - I * float(u * v / k) * h;
+        f[i + 3 * n * n] = vel;
         f[i + 2 * n * n] = xz * vel;
       }
-    for (int j = 0; j < 3; j++) {
+    for (int j = 0; j < 4; j++) {
       C *a = f.data() + j * n * n;
       for (int i = 0; i < n; i++)
         line(a + i * n, 1);
@@ -256,7 +260,7 @@ struct FFT {
       float sign = ((i + i / n) & 1) ? -1.f : 1.f;
       C a = f[i] * sign, b = f[i + n * n] * sign, d = f[i + 2 * n * n] * sign;
       g.data[i] = {{a.real(), b.real(), a.imag()},
-                   {d.real(), b.imag(), d.imag()}};
+                   {d.real(), f[i + 3 * n * n].real() * sign, d.imag()}};
     }
   }
 };

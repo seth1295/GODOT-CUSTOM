@@ -1,5 +1,6 @@
 extends Node3D
 var effect
+var session
 var ocean
 var cam=Camera3D.new()
 var water=MeshInstance3D.new()
@@ -25,20 +26,21 @@ func _ready():
 		ocean=load("res://fixture.gd").new()
 		count=3
 	else:
-		ocean=ClassDB.instantiate("MinamoOcean")
-		if ocean==null or not ocean.configure(256,extended,1337):
+		session=load("res://ocean_session.gd").new()
+		if not session.configure(1337,extended,0,60):
 			push_error("Run with the Minamo engine")
 			get_tree().quit(1)
 			return
+		ocean=session.ocean
 		var swell=PackedVector3Array([Vector3(.22,55,deg_to_rad(120))])
-		ocean.add_weather(0,5,20000,deg_to_rad(100),swell)
+		session.add("key",[0,5,20000,deg_to_rad(100),swell])
 		if "--weather" in args:
-			ocean.set_medium(Vector2(.29,-.08),1025.)
-			ocean.set_squall(Vector2(-880.,-90.),Vector2(20.,0.),275.,.17,.75,.9)
-			ocean.add_weather(12,1,2000,.1,swell)
-			ocean.add_weather(42,13,80000,1.2,PackedVector3Array([Vector3(.8,55,2.),Vector3(.55,105,1.)]))
-			ocean.add_weather(72,5,20000,2.4,PackedVector3Array([Vector3(.75,85,1.)]))
-			ocean.add_weather(110,1,2000,1.,swell)
+			session.add("medium",[Vector2(.29,-.08),1025.])
+			session.add("storm",[Vector2(-880.,-90.),Vector2(20.,0.),275.,.17,.75,.9])
+			session.add("key",[12,1,2000,.1,swell])
+			session.add("key",[42,13,80000,1.2,PackedVector3Array([Vector3(.8,55,2.),Vector3(.55,105,1.)])])
+			session.add("key",[72,5,20000,2.4,PackedVector3Array([Vector3(.75,85,1.)])])
+			session.add("key",[110,1,2000,1.,swell])
 	var world=WorldEnvironment.new()
 	world.environment=Environment.new()
 	world.environment.background_mode=Environment.BG_SKY
@@ -145,7 +147,7 @@ func _input(event):
 			add_packet(Vector2(p.x,p.z))
 
 func add_packet(p):
-	ocean.inject(p,t,.7,.26,1.2,1.65,4.)
+	session.add("packet",[p,t,.7,.26,1.2,1.65,4.])
 
 func set_state(state):
 	packets=state.packets

@@ -157,6 +157,9 @@ Array MinamoOcean::sample_batch(const PackedVector3Array &points, double t) {
 static const char *kernel =
 #include "fft.glsl.inc"
     ;
+static const char *mip_source =
+#include "mips.glsl.inc"
+    ;
 bool MinamoOcean::gpu_init() {
   std::lock_guard<std::mutex> lock(guard);
   RD *rd = RD::get_singleton();
@@ -175,6 +178,23 @@ bool MinamoOcean::gpu_init() {
   if (!shader.is_valid())
     return false;
   pipeline = rd->compute_pipeline_create(shader);
+  stage.spirv = rd->shader_compile_spirv_from_source(
+      stage.shader_stage, mip_source, RD::SHADER_LANGUAGE_GLSL, &error);
+  if (stage.spirv.is_empty()) {
+    release();
+    ERR_FAIL_V_MSG(false, error);
+  }
+  stages.write[0] = stage;
+  mip_shader = rd->shader_create_from_spirv(stages, "Minamo moments");
+  if (!mip_shader.is_valid()) {
+    release();
+    return false;
+  }
+  mip_pipe = rd->compute_pipeline_create(mip_shader);
+  if (!mip_pipe.is_valid()) {
+    release();
+    return false;
+  }
   int layers = int(sea->timeline.bs.size()), pixels = layers * 65536;
   RD::TextureFormat fmt;
   fmt.texture_type = RD::TEXTURE_TYPE_2D_ARRAY;
@@ -196,13 +216,42 @@ bool MinamoOcean::gpu_init() {
       u.uniform_type = RD::UNIFORM_TYPE_IMAGE;
       fmt.format = i == 4 ? RD::DATA_FORMAT_R32G32B32A32_SFLOAT
                           : RD::DATA_FORMAT_R16G16B16A16_SFLOAT;
+      fmt.mipmaps = i > 4 ? 9 : 1;
       resources[i] = rd->texture_create(fmt, RD::TextureView());
     }
     if (!resources[i].is_valid()) {
       release();
       return false;
     }
-    u.append_id(resources[i]);
+    if (i >= 5) {
+      auto &views = mip_views[i - 5];
+      for (int lod = 0; lod < 9; lod++) {
+        views[lod] = rd->texture_create_shared_from_slice(
+            RD::TextureView(), resources[i], 0, lod, 1,
+            RD::TEXTURE_SLICE_2D_ARRAY, layers);
+        if (!views[lod].is_valid()) {
+          release();
+          return false;
+        }
+        if (lod > 0) {
+          Vector<RD::Uniform> pair;
+          for (int k = 0; k < 2; k++) {
+            RD::Uniform level;
+            level.binding = k;
+            level.uniform_type = RD::UNIFORM_TYPE_IMAGE;
+            level.append_id(views[lod - 1 + k]);
+            pair.push_back(level);
+          }
+          auto &set = mip_sets[i - 5][lod - 1];
+          set = rd->uniform_set_create(pair, mip_shader, 0);
+          if (!set.is_valid()) {
+            release();
+            return false;
+          }
+        }
+      }
+    }
+    u.append_id(i >= 5 ? mip_views[i - 5][0] : resources[i]);
     uniforms.push_back(u);
   }
   bindings = rd->uniform_set_create(uniforms, shader, 0);
@@ -269,6 +318,19 @@ void MinamoOcean::gpu_step(double t) {
                               p.pass == 0 || p.pass == 3 ? 1 : 4);
   }
   rd->compute_list_end();
+  rd->capture_timestamp("Minamo moments begin");
+  for (int lod = 0; lod < 8; lod++) {
+    // Each level reads the previous slice. End the list for RenderGraph
+    // dependency tracking.
+    auto cmd = rd->compute_list_begin();
+    rd->compute_list_bind_compute_pipeline(cmd, mip_pipe);
+    for (auto &sets : mip_sets) {
+      rd->compute_list_bind_uniform_set(cmd, sets[lod], 0);
+      const int groups = ((128 >> lod) + 7) / 8;
+      rd->compute_list_dispatch(cmd, groups, groups, layers);
+    }
+    rd->compute_list_end();
+  }
   rd->capture_timestamp("Minamo FFT end");
 }
 RID MinamoOcean::gpu_texture(int slot) {
@@ -289,6 +351,23 @@ void MinamoOcean::release() {
     rd->free_rid(bindings);
   if (pipeline.is_valid())
     rd->free_rid(pipeline);
+  for (auto &sets : mip_sets)
+    for (auto &r : sets) {
+      if (r.is_valid())
+        rd->free_rid(r);
+      r = RID();
+    }
+  for (auto &views : mip_views)
+    for (auto &r : views) {
+      if (r.is_valid())
+        rd->free_rid(r);
+      r = RID();
+    }
+  if (mip_pipe.is_valid())
+    rd->free_rid(mip_pipe);
+  if (mip_shader.is_valid())
+    rd->free_rid(mip_shader);
+  mip_pipe = mip_shader = RID();
   for (auto &rid : resources) {
     if (rid.is_valid())
       rd->free_rid(rid);

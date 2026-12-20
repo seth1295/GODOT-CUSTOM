@@ -7,6 +7,7 @@ class MinamoOcean : public RefCounted {
   GDCLASS(MinamoOcean, RefCounted);
   std::unique_ptr<minamo::Surface> sea;
   std::mutex guard;
+  RID mip_shader, mip_pipe, mip_views[2][9], mip_sets[2][8];
   RID shader, pipeline, bindings, resources[7];
   const minamo::Mode *uploaded[2] = {};
   double epoch = -1, previous = -1;

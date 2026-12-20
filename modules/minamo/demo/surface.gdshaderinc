@@ -1,7 +1,7 @@
 // Shared by adaptive geometry and the near-plane distance test.
 uniform sampler2DArray disp_map : filter_linear,repeat_enable;
-uniform sampler2DArray deriv_map : filter_linear,repeat_enable;
-uniform sampler2DArray foam_map : filter_linear,repeat_enable;
+uniform sampler2DArray deriv_map : filter_linear_mipmap,repeat_enable;
+uniform sampler2DArray foam_map : filter_linear_mipmap,repeat_enable;
 uniform vec4 scales=vec4(250.,37.,7.3,1861.);
 uniform int layers=3;
 uniform float seconds=0.;

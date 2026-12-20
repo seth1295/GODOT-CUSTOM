@@ -38,26 +38,32 @@ func _initialize():
 		ids.append(rid)
 		uniforms.append(u)
 	var bindings=rd.uniform_set_create(uniforms,shader,0)
-	var cmd=rd.compute_list_begin()
-	rd.compute_list_bind_compute_pipeline(cmd,pipe)
-	rd.compute_list_bind_uniform_set(cmd,bindings,0)
-	for i in 4:
-		if i>0:
-			rd.compute_list_add_barrier(cmd)
-		var p=PackedFloat32Array([0,0,0,-1,250,37,7.3,1861,.75,0,.6,1.6]).to_byte_array()
-		p.encode_s32(0,i)
-		rd.compute_list_set_push_constant(cmd,p,48)
-		rd.compute_list_dispatch(cmd,256,3,4 if i==1 or i==2 else 1)
-	rd.compute_list_end()
-	rd.submit()
-	rd.sync()
-	var data=rd.texture_get_data(ids[4],0).to_float32_array()
+	var out=FileAccess.open(ProjectSettings.globalize_path("res://")+"../../../../parity.bin",FileAccess.WRITE)
 	var error=0.
-	var expected={0:-.0600602,3:.000649155,511:-.107091,2048:.335845,43999:-.431296}
-	for i in expected:
-		print(i," ",data[i*4+1])
-		error=max(error,abs(expected[i]-data[i*4+1]))
-	print("GPU max height error ",error)
+	for t in [0.,1.5,120.]:
+		var cmd=rd.compute_list_begin()
+		rd.compute_list_bind_compute_pipeline(cmd,pipe)
+		rd.compute_list_bind_uniform_set(cmd,bindings,0)
+		for i in 4:
+			if i>0:
+				rd.compute_list_add_barrier(cmd)
+			var p=PackedFloat32Array([0,t,0,-1,250,37,7.3,1861,.75,0,.6,1.6]).to_byte_array()
+			p.encode_s32(0,i)
+			rd.compute_list_set_push_constant(cmd,p,48)
+			rd.compute_list_dispatch(cmd,256,3,4 if i==1 or i==2 else 1)
+		rd.compute_list_end()
+		rd.submit()
+		rd.sync()
+		for layer in 3:
+			var raw=rd.texture_get_data(ids[4],layer)
+			out.store_buffer(raw)
+			if layer==0 and t==0.:
+				var data=raw.to_float32_array()
+				var expected={0:-.0600602,3:.000649155,511:-.107091,2048:.335845,43999:-.431296}
+				for i in expected:
+					error=max(error,abs(expected[i]-data[i*4+1]))
+	out.close()
+	print("GPU max probe height error ",error)
 	for rid in [bindings,pipe,shader]+ids:
 		rd.free_rid(rid)
 	rd.free()
