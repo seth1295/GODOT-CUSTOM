@@ -14,6 +14,10 @@ var frame=0
 var ready_to_run=false
 var args=OS.get_cmdline_user_args()
 var fixture="--fixture" in args
+var checks="--checks" in args
+var errors=0
+var samples=0
+var check_times=[0.,12.,26.,39.,44.,60.,80.,104.,120.,135.,167.,200.]
 var capture="--capture" in args
 var review="--review" in args
 var reference_path="--sequence" in args or capture
@@ -46,6 +50,12 @@ func _ready():
 			session.add("key",[42,13,80000,1.2,PackedVector3Array([Vector3(.8,55,2.),Vector3(.55,105,1.)])])
 			session.add("key",[72,5,20000,2.4,PackedVector3Array([Vector3(.75,85,1.)])])
 			session.add("key",[110,1,2000,1.,swell])
+			session.add("key",[135,33,210000,3.4,PackedVector3Array([Vector3(2.2,185,1.1),Vector3(1.4,112,2.55)])])
+			session.add("key",[167,7,20000,4.3,PackedVector3Array([Vector3(2.1,185,1.1),Vector3(1.35,112,2.55)])])
+			session.add("key",[200,2,8000,4.3,PackedVector3Array([Vector3(.95,185,1.1),Vector3(.25,112,2.55)])])
+			if checks:
+				for i in 9:
+					session.add("packet",[Vector2(-3.+.45*i,-6.),25.15+.07*i,.52,.22,1.6,1.21,2.])
 	var world=WorldEnvironment.new()
 	world.environment=Environment.new()
 	world.environment.background_mode=Environment.BG_SKY
@@ -60,6 +70,7 @@ func _ready():
 	effect=load("res://medium.gd").new()
 	effect.ocean=ocean
 	effect.layers=count
+	effect.air_limit=24. if "--weather" in args else 8.
 	effect.steps=5 if "--low" in args else (40 if "--cinematic" in args else 16)
 	world.compositor=Compositor.new()
 	world.compositor.compositor_effects=[effect]
@@ -207,13 +218,19 @@ func _process(dt):
 	if review:
 		h=[3.,.02,-1.4,300.,2000.][mini(4,frame/9)]
 		t=frame/30.
+	if checks:
+		t=check_times[mini(check_times.size()-1,frame/11)]+(frame%11)*.01
+		h=5. if t<110. else 13.
 	cam.position=Vector3(2.5,h,-t*.32)
+	if checks:
+		cam.position.z=0.
 	cam.rotation.x=lerp(-.19,.72,smoothstep(0.,2.,-h))-.74*smoothstep(10.,800.,h)
 	if reference_path and not review:
 		track.apply(cam,phase,1./30. if capture else dt,null if fixture else ocean)
 		h=cam.position.y
 	water.position=Vector3(cam.position.x,0.,cam.position.z)
-	set_water("camera_side",1. if h>8. else (-1. if h< -8. else 0.))
+	var limit=24. if "--weather" in args else 8.
+	set_water("camera_side",1. if h>limit else (-1. if h< -limit else 0.))
 	set_water("seconds",t)
 	var state={"packets":[],"shift":PackedVector2Array([Vector2.ZERO,Vector2.ZERO,Vector2.ZERO,Vector2.ZERO]),"squall":Vector4.ZERO,"gust":Vector4.ZERO,"phases":PackedFloat32Array([0.,0.,0.,0.,0.])}
 	if not fixture:
@@ -223,13 +240,25 @@ func _process(dt):
 		var node=particles[i]
 		node.visible=(i==0 and "--weather" in args and h<18. and h>-.3) or (i==1 and not packets.is_empty() and h>=0.) or (i==2 and not packets.is_empty() and h<0.)
 		if node.visible:
-			node.material_override.set_shader_parameter("wind_speed",5.+10.*smoothstep(12.,42.,t)*(1.-smoothstep(42.,72.,t)))
+			node.material_override.set_shader_parameter("wind_speed",5.+10.*smoothstep(12.,42.,t)*(1.-smoothstep(42.,72.,t))+28.*smoothstep(110.,135.,t)*(1.-smoothstep(135.,167.,t)))
 			node.material_override.set_shader_parameter("wind_dir",Vector2.from_angle(1.2))
 	RenderingServer.call_on_render_thread(ocean.gpu_step.bind(t))
 	RenderingServer.call_on_render_thread(effect.update_view.bind(t,cam.global_transform,cam.fov,cam.near,packets,state,Vector3(.42,.065,.025),Vector3(.02,.03,.045)))
-	if (capture and frame<1110) or (review and frame%9==7):
+	if checks and frame%11==9:
+		var batch=ocean.sample_batch(PackedVector3Array([Vector3.ZERO,Vector3(0.,0.,-6.)]),t)
+		if batch.size()!=2 or not batch[0].normal.is_finite() or not is_finite(batch[0].height) or (t>44. and t<45. and batch[0].rain<.55):
+			errors+=1
+		if t>26. and t<27. and state.packets.size()!=9:
+			errors+=1
+		samples+=1
+		print("Weather t ",t," rain ",batch[0].rain," height ",batch[0].height," events ",state.packets.size())
+	if (capture and frame<1110) or (review and frame%9==7) or (checks and frame%11==9):
 		RenderingServer.frame_post_draw.connect(_record.bind(frame),CONNECT_ONE_SHOT)
 	frame+=1
+	if checks and frame>=11*check_times.size():
+		if errors==0 and samples==check_times.size():
+			print("PASS weather")
+		get_tree().quit(errors)
 	if (review and frame>=45) or (capture and frame>=1111):
 		times.sort()
 		print("Test frames ",frame," median ms ",times[times.size()/2]*1000.," P95 ms ",times[int(times.size()*.95)]*1000.)
@@ -237,8 +266,11 @@ func _process(dt):
 
 func _record(i):
 	var path=output+("frames/" if capture else ("reference_" if fixture else "native_"))
+	if checks:
+		path=output+"weather_"
 	var err=get_viewport().get_texture().get_image().save_png(path+("%04d.png"%i))
 	if err!=OK:
+		errors+=1
 		push_error(error_string(err))
 
 func _exit_tree():

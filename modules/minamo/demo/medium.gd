@@ -16,6 +16,7 @@ var last=-1.
 var values=PackedFloat32Array()
 var event_count=0
 var steps=12
+var air_limit=8.
 
 func _init():
 	effect_callback_type=EFFECT_CALLBACK_TYPE_POST_TRANSPARENT
@@ -59,7 +60,7 @@ func update_view(t,cam,fov,znear,packets,state,sigma_a,sigma_s):
 	values=PackedFloat32Array()
 	for v in [cam.origin,cam.basis.x,cam.basis.y,-cam.basis.z,Vector3(0.,half_y,znear),Vector3(t,0.,0.),Vector3(.55428135,.74180053,.37749723),sigma_a,sigma_s]:
 		values.append_array(PackedFloat32Array([v.x,v.y,v.z,0.]))
-	values[19]=8.
+	values[19]=air_limit
 	values.resize(188)
 	for i in event_count:
 		for j in 2:

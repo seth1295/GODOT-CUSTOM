@@ -13,7 +13,7 @@ layout(set=0,binding=5,std430) readonly buffer View {
  vec2 shift[4];vec4 squall;vec4 gust;float phases[5];
 };
 layout(push_constant,std430)uniform Pass{int stage;int layers;int events;int steps;};
-const vec4 scales=vec4(250.,37.,7.3,1861.);
+const float scales[4]=float[4](250.,37.,7.3,1861.);
 #define seconds clock_data.x
 #define sun sun4.xyz
 #define absorption sigma_a.xyz

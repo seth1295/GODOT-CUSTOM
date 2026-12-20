@@ -83,11 +83,24 @@ struct Surface {
   }
   Sample query(double x, double z) const {
     double u = x, v = z;
-    for (int i = 0; i < 6; i++) {
+    // Match the reference six steps first. Steep waves may need
+    // additional refinement. Keep the best iterate if a fold oscillates.
+    double best = 1.e100, bu = u, bv = v;
+    for (int i = 0; i < 16; i++) {
       V d = at(u, v).disp;
+      double residual = hypot((x - u) - d.x, (z - v) - d.z);
+      if (residual < best) {
+        best = residual;
+        bu = u;
+        bv = v;
+      }
+      if (i >= 5 && residual < 1.e-6)
+        break;
       u += ((x - u) - d.x) * .85;
       v += ((z - v) - d.z) * .85;
     }
+    u = bu;
+    v = bv;
     Cell c = at(u, v);
     double err = hypot((x - u) - c.disp.x, (z - v) - c.disp.z);
     auto point = [&](double a, double b) {
