@@ -4,6 +4,7 @@ var ocean
 var cam=Camera3D.new()
 var water=MeshInstance3D.new()
 var mat=ShaderMaterial.new()
+var back
 var tex=[]
 var t=0.0
 var frame=0
@@ -32,6 +33,8 @@ func _ready():
 		var swell=PackedVector3Array([Vector3(.22,55,deg_to_rad(120))])
 		ocean.add_weather(0,5,20000,deg_to_rad(100),swell)
 		if "--weather" in args:
+			ocean.set_medium(Vector2(.29,-.08),1025.)
+			ocean.set_squall(Vector2(-880.,-90.),Vector2(20.,0.),275.,.17,.75,.9)
 			ocean.add_weather(12,1,2000,.1,swell)
 			ocean.add_weather(42,13,80000,1.2,PackedVector3Array([Vector3(.8,55,2.),Vector3(.55,105,1.)]))
 			ocean.add_weather(72,5,20000,2.4,PackedVector3Array([Vector3(.75,85,1.)]))
@@ -42,6 +45,8 @@ func _ready():
 	world.environment.sky=Sky.new()
 	sky_mat.sky_top_color=Color(.34,.57,.78)
 	sky_mat.sky_horizon_color=Color(.86,.918,.98)
+	sky_mat.ground_horizon_color=sky_mat.sky_horizon_color
+	sky_mat.ground_bottom_color=sky_mat.sky_horizon_color
 	sky_mat.sky_curve=.33
 	world.environment.sky.sky_material=sky_mat
 	world.environment.tonemap_mode=Environment.TONE_MAPPER_ACES
@@ -62,7 +67,18 @@ func _ready():
 	water.mesh=radial(512 if "--cinematic" in args else 256)
 	water.custom_aabb=AABB(Vector3(-33000,-90,-33000),Vector3(66000,180,66000))
 	mat.shader=load("res://water.gdshader")
-	water.material_override=mat
+	if not fixture and ProjectSettings.get_setting("rendering/minamo/split_surface",false) and get_viewport().msaa_3d==Viewport.MSAA_DISABLED:
+		var shared_source=FileAccess.get_file_as_string("res://surface.gdshaderinc")
+		var source=FileAccess.get_file_as_string("res://water.gdshader").replace('#include "res://surface.gdshaderinc"',shared_source)
+		back=ShaderMaterial.new()
+		back.shader=Shader.new()
+		back.shader.code=source.replace("cull_disabled","cull_front")
+		back.render_priority=-128
+		mat.shader=Shader.new()
+		mat.shader.code=source.replace("cull_disabled","cull_back")
+		mat.render_priority=-127
+		back.next_pass=mat
+	water.material_override=back if back else mat
 	water.visible=false
 	add_child(water)
 	for i in 3:
@@ -80,8 +96,8 @@ func _initialize_rd():
 
 func _bound():
 	for i in 3:
-		mat.set_shader_parameter(["disp_map","deriv_map","foam_map"][i],tex[i])
-	mat.set_shader_parameter("layers",count)
+		set_water(["disp_map","deriv_map","foam_map"][i],tex[i])
+	set_water("layers",count)
 	water.visible=true
 	ready_to_run=true
 	start_usec=Time.get_ticks_usec()
@@ -109,6 +125,11 @@ func radial(segments):
 	data.resize(Mesh.ARRAY_MAX)
 	data[Mesh.ARRAY_VERTEX]=verts
 	data[Mesh.ARRAY_INDEX]=indices
+	for k in range(0,indices.size(),3):
+		var swap=indices[k+1]
+		indices[k+1]=indices[k+2]
+		indices[k+2]=swap
+	data[Mesh.ARRAY_INDEX]=indices
 	var mesh=ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,data)
 	return mesh
@@ -124,20 +145,22 @@ func _input(event):
 			add_packet(Vector2(p.x,p.z))
 
 func add_packet(p):
-	if packets.size()>=16:
-		return
-	if ocean.inject(p,t,.7,.26,1.2,1.65,4.):
-		packets.append([Vector4(p.x,p.y,t,.7),Vector4(.26,1.2,1.65,4.)])
-		var a=PackedVector4Array()
-		var b=PackedVector4Array()
-		for pair in packets:
-			a.append(pair[0])
-			b.append(pair[1])
-		a.resize(16)
-		b.resize(16)
-		mat.set_shader_parameter("event_a",a)
-		mat.set_shader_parameter("event_b",b)
-		mat.set_shader_parameter("events",packets.size())
+	ocean.inject(p,t,.7,.26,1.2,1.65,4.)
+
+func set_state(state):
+	packets=state.packets
+	var a=PackedVector4Array()
+	var b=PackedVector4Array()
+	for pair in packets:
+		a.append(pair[0])
+		b.append(pair[1])
+	a.resize(16)
+	b.resize(16)
+	set_water("event_a",a)
+	set_water("event_b",b)
+	set_water("events",packets.size())
+	for key in ["squall","gust","shift","phases"]:
+		set_water(key,state[key])
 
 func _process(dt):
 	if not ready_to_run:
@@ -153,12 +176,14 @@ func _process(dt):
 	cam.position=Vector3(2.5,h,-t*.32)
 	cam.rotation.x=lerp(-.19,.72,smoothstep(0.,2.,-h))-.74*smoothstep(10.,800.,h)
 	water.position=Vector3(cam.position.x,0.,cam.position.z)
-	mat.set_shader_parameter("camera_side",1. if h>8. else (-1. if h< -8. else 0.))
-	mat.set_shader_parameter("seconds",t)
-	if "--weather" in args:
-		mat.set_shader_parameter("squall",Vector4((t-44.)*20.,-90.,275.,.9))
+	set_water("camera_side",1. if h>8. else (-1. if h< -8. else 0.))
+	set_water("seconds",t)
+	var state={"packets":[],"shift":PackedVector2Array([Vector2.ZERO,Vector2.ZERO,Vector2.ZERO,Vector2.ZERO]),"squall":Vector4.ZERO,"gust":Vector4.ZERO,"phases":PackedFloat32Array([0.,0.,0.,0.,0.])}
+	if not fixture:
+		state=ocean.view_state(t,0.,0.)
+	set_state(state)
 	RenderingServer.call_on_render_thread(ocean.gpu_step.bind(t))
-	RenderingServer.call_on_render_thread(effect.update_view.bind(t,cam.global_transform,cam.fov,cam.near,packets.duplicate(true),[Vector2.ZERO,Vector2.ZERO,Vector2.ZERO,Vector2.ZERO],Vector3(.42,.065,.025),Vector3(.02,.03,.045)))
+	RenderingServer.call_on_render_thread(effect.update_view.bind(t,cam.global_transform,cam.fov,cam.near,packets,state,Vector3(.42,.065,.025),Vector3(.02,.03,.045)))
 	if capture or (review and frame%9==7):
 		RenderingServer.frame_post_draw.connect(_record.bind(frame),CONNECT_ONE_SHOT)
 	frame+=1
@@ -180,3 +205,8 @@ func _exit_tree():
 		for texture in tex:
 			texture.texture_rd_rid=RID()
 		RenderingServer.call_on_render_thread(ocean.gpu_release)
+
+func set_water(key,value):
+	mat.set_shader_parameter(key,value)
+	if back:
+		back.set_shader_parameter(key,value)

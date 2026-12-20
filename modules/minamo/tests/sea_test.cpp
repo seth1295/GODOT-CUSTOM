@@ -10,11 +10,16 @@ int main() {
   assert(!s.timeline.add(0, storm));
   assert(s.timeline.add(40, storm));
   assert(s.timeline.add(80, calm));
+  assert(s.timeline.add(160, storm));
   s.update(0);
   assert(s.query(0, 0).surface.disp.y == 0);
   s.packets.push_back({0, 0, 0, 2, .3, 1, 1, 4});
   s.update(.5);
   assert(s.disturbance(0, 0, .5) > .1);
+  s.current = {.2, 0, .13};
+  s.squall = {-60, 0, 3, 0, 40, .1, 2, 1};
+  assert(s.squall.envelope(0, 0, 20) == 1);
+  assert(s.squall.envelope(0, 0, 120) < 1.e-5);
   auto start = std::chrono::steady_clock::now();
   double old = 0;
   for (double t : {20., 40., 65., 3600., 86400., 604800., 1e7, 40.}) {

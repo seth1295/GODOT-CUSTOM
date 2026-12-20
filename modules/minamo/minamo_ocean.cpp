@@ -13,6 +13,13 @@ void MinamoOcean::_bind_methods() {
                        &MinamoOcean::inject);
   ClassDB::bind_method(D_METHOD("sample_batch", "points", "time"),
                        &MinamoOcean::sample_batch);
+  ClassDB::bind_method(D_METHOD("set_medium", "current", "density"),
+                       &MinamoOcean::set_medium);
+  ClassDB::bind_method(D_METHOD("set_squall", "start", "velocity", "radius",
+                                "amplitude", "direction", "rain"),
+                       &MinamoOcean::set_squall);
+  ClassDB::bind_method(D_METHOD("view_state", "time", "origin_x", "origin_z"),
+                       &MinamoOcean::view_state);
   ClassDB::bind_method(D_METHOD("gpu_init"), &MinamoOcean::gpu_init);
   ClassDB::bind_method(D_METHOD("gpu_step", "time"), &MinamoOcean::gpu_step);
   ClassDB::bind_method(D_METHOD("gpu_texture", "slot"),
@@ -51,9 +58,72 @@ bool MinamoOcean::inject(Vector2 center, double t, double radius,
       !std::isfinite(t + radius + amplitude + wavelength + speed + life) ||
       radius <= 0 || wavelength <= 0 || life <= 0 || speed < 0)
     return false;
+  if (sea->packets.size() >= 16)
+    return false;
   sea->packets.push_back(
       {center.x, center.y, t, radius, amplitude, wavelength, speed, life});
   return true;
+}
+bool MinamoOcean::set_medium(Vector2 flow, double density) {
+  std::lock_guard<std::mutex> lock(guard);
+  if (!sea || !flow.is_finite() || !std::isfinite(density) || density <= 0)
+    return false;
+  sea->current = {flow.x, 0, flow.y};
+  sea->density = density;
+  return true;
+}
+bool MinamoOcean::set_squall(Vector2 center, Vector2 velocity, double radius,
+                             double energy, double angle, double rain) {
+  std::lock_guard<std::mutex> lock(guard);
+  if (!sea || !center.is_finite() || !velocity.is_finite() ||
+      !std::isfinite(radius + energy + angle + rain) || radius <= 0 ||
+      energy < 0 || rain < 0 || rain > 1)
+    return false;
+  sea->squall = {center.x, center.y, velocity.x, velocity.y,
+                 radius,   energy,   angle,      rain};
+  return true;
+}
+Dictionary MinamoOcean::view_state(double time, double ox, double oz) {
+  std::lock_guard<std::mutex> lock(guard);
+  Dictionary result;
+  if (!sea || !std::isfinite(time + ox + oz))
+    return result;
+  auto &s = sea->squall;
+  result["squall"] =
+      Vector4(s.x + s.vx * time - ox, s.z + s.vz * time - oz, s.radius, s.rain);
+  result["gust"] = Vector4(s.vx, s.vz, s.energy, s.dir);
+  PackedVector2Array shift;
+  shift.resize(4);
+  int i = 0;
+  for (auto b : sea->timeline.bs)
+    shift.set(
+        i++,
+        Vector2(std::remainder(ox - sea->current.x * time, b.length) / b.length,
+                std::remainder(oz - sea->current.z * time, b.length) /
+                    b.length));
+  result["shift"] = shift;
+  PackedFloat32Array phases;
+  for (i = 0; i < 5; i++) {
+    double theta = s.dir + .36 * sin(17. * i), k = .49 + .39 * i;
+    phases.push_back(
+        float(std::remainder(k * (ox * cos(theta) + oz * sin(theta)) -
+                                 sqrt(gravity * k) * time + 13. * i,
+                             tau)));
+  }
+  result["phases"] = phases;
+  Array packets;
+  for (auto &p : sea->packets) {
+    double age = time - p.start;
+    if (age < 0 || age > p.lifetime * 18)
+      continue;
+    Array pair;
+    pair.push_back(Vector4(p.x + age * sea->current.x - ox,
+                           p.z + age * sea->current.z - oz, age, p.radius));
+    pair.push_back(Vector4(p.amplitude, p.wavelength, p.speed, p.lifetime));
+    packets.push_back(pair);
+  }
+  result["packets"] = packets;
+  return result;
 }
 static Vector3 to_vec(V v) { return Vector3(v.x, v.y, v.z); }
 Array MinamoOcean::sample_batch(const PackedVector3Array &points, double t) {
@@ -76,7 +146,9 @@ Array MinamoOcean::sample_batch(const PackedVector3Array &points, double t) {
     row["displacement"] = to_vec(sample.surface.disp);
     row["residual_m"] = sample.error;
     row["submergence"] = std::max(0., sample.surface.disp.y - p.y);
-    row["density"] = 1025.;
+    row["current"] = to_vec(sea->current);
+    row["density"] = sea->density;
+    row["rain"] = sea->squall.rain * sea->squall.envelope(p.x, p.z, t);
     row["disturbance"] = sea->disturbance(p.x, p.z, t);
     result.push_back(row);
   }

@@ -51,11 +51,11 @@ void fragment(){
   variance+=max(0.,m.z+m.w-dot(d.xy,d.xy)*w*w);
  }
  vec3 n=normalize(cross(vec3(cross_slope,slopes.y,1.+slopes.w),vec3(1.+slopes.z,slopes.x,cross_slope)));
- if(events>0){
+ if(events>0 || gust.z>0.){
   vec2 p=pos.xz;
   n.xz-=vec2(packet(p+vec2(.01,0.))-packet(p-vec2(.01,0.)),packet(p+vec2(0.,.01))-packet(p-vec2(0.,.01)))*50.;
  }
- float rain=squall.w*(1.-smoothstep(.4,1.,length(pos.xz-squall.xy)/max(squall.z,.01)));
+ float rain=squall.w*envelope(pos.xz,0.);
  if(rain>.001 && distance_m<90.){
   float r=ring(pos.xz*5.,seconds*2.)+.6*ring(pos.xz*8.+11.,seconds*2.9);
   n.xz+=vec2(dFdx(r),dFdy(r))*rain*.12;
@@ -90,7 +90,9 @@ void fragment(){
   through+=vec3(.03,.21,.14)*clamp(2.*height+.3,0.,1.)*pow(max(dot(ray,sun),0.),4.);
   color=mix(through,sky_light(reflected)+vec3(1.,.94,.84)*glint,F);
   color=mix(color,vec3(.85,.94,.99)*(.55+.45*max(dot(n,sun),0.)),clamp(foam*.8,0.,1.));
-  color=mix(color,sky_light(ray),1.-exp(-distance_m*.000045));
+  float mist=1.-exp(-distance_m*(.000045+rain*.0007));
+  color=mix(color,sky_light(ray),mist);
+  color=mix(color,vec3(.71,.83,.94),smoothstep(17000.,30600.,distance_m));
  }
  ALBEDO=clamp(color,vec3(0.),vec3(100.));
  ALPHA=1.;

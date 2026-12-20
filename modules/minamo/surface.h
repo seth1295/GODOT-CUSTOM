@@ -15,7 +15,34 @@ struct Packet {
            cos(tau * (d - speed * age * 2) / wavelength) / sqrt(1 + d / radius);
   }
 };
+// Local wind sea envelope, travelling with a storm. Waves trail the gust.
+// The past forcing is sampled analytically so seeks never need a warm-up.
+struct Squall {
+  double x = 0, z = 0, vx = 0, vz = 0, radius = 1, energy = 0, dir = 0,
+         rain = 0;
+  double envelope(double a, double b, double t) const {
+    double dx = (a - x - vx * t) / radius, dz = (b - z - vz * t) / radius;
+    return exp(-(dx * dx + dz * dz) * 2.);
+  }
+  double height(double a, double b, double t) const {
+    if (energy <= 0)
+      return 0;
+    double trail = .45 * envelope(a, b, t) + .35 * envelope(a, b, t - 10) +
+                   .2 * envelope(a, b, t - 32);
+    double h = 0;
+    for (int i = 0; i < 5; i++) {
+      double theta = dir + .36 * sin(17. * i), k = .49 + .39 * i;
+      h += cos(k * (a * cos(theta) + b * sin(theta)) - sqrt(gravity * k) * t +
+               13. * i) /
+           (1. + i);
+    }
+    return energy * h * trail;
+  }
+};
 struct Surface {
+  Squall squall;
+  V current{};
+  double density = 1025;
   Timeline timeline;
   FFT fft;
   std::vector<Grid> grids;
@@ -41,15 +68,17 @@ struct Surface {
     cached = t;
   }
   double disturbance(double x, double z, double t) const {
-    double h = 0;
+    double h = squall.height(x, z, t);
     for (auto &p : packets)
-      h += p.height(x, z, t);
+      h += p.height(x - current.x * (t - p.start),
+                    z - current.z * (t - p.start), t);
     return h;
   }
   Cell at(double x, double z) const {
     Cell val{};
     for (int j = 0; j < int(grids.size()); ++j)
-      val = val + grids[j].sample(x, z, j == 2);
+      val = val + grids[j].sample(x - current.x * cached,
+                                  z - current.z * cached, j == 2);
     return val;
   }
   Sample query(double x, double z) const {
@@ -73,9 +102,12 @@ struct Surface {
     double l =
         sqrt(normal.x * normal.x + normal.y * normal.y + normal.z * normal.z);
     c.disp.y += disturbance(x, z, cached);
-    c.velocity.y +=
-        (disturbance(x, z, cached + .001) - disturbance(x, z, cached - .001)) *
-        500;
+    c.velocity = c.velocity + current;
+    c.velocity.y += (disturbance(x + .001 * current.x, z + .001 * current.z,
+                                 cached + .001) -
+                     disturbance(x - .001 * current.x, z - .001 * current.z,
+                                 cached - .001)) *
+                    500;
     return {c, l > 1e-15 ? normal * (1. / l) : V{0, 1, 0}, err};
   }
 };

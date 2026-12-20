@@ -28,7 +28,7 @@ func _initialize():
 	var code=FileAccess.get_file_as_string("res://medium.compute")
 	var shared=FileAccess.get_file_as_string("res://surface.gdshaderinc")
 	var src=RDShaderSource.new()
-	src.source_compute=code.replace("// SURFACE_INCLUDE",shared.substr(shared.find("float packet(")))
+	src.source_compute=code.replace("// SURFACE_INCLUDE",shared.substr(shared.find("float envelope(")))
 	var spv=rd.shader_compile_spirv_from_source(src)
 	if spv.compile_error_compute:
 		printerr(spv.compile_error_compute)
@@ -42,9 +42,9 @@ func _initialize():
 	sampler.repeat_u=RenderingDevice.SAMPLER_REPEAT_MODE_REPEAT
 	sampler.repeat_v=RenderingDevice.SAMPLER_REPEAT_MODE_REPEAT
 	linear=rd.sampler_create(sampler)
-	data=rd.storage_buffer_create(688)
+	data=rd.storage_buffer_create(752)
 
-func update_view(t,cam,fov,znear,packets,shift,sigma_a,sigma_s):
+func update_view(t,cam,fov,znear,packets,state,sigma_a,sigma_s):
 	clock=t
 	event_count=packets.size()
 	var half_y=tan(deg_to_rad(fov*.5))
@@ -52,14 +52,20 @@ func update_view(t,cam,fov,znear,packets,shift,sigma_a,sigma_s):
 	for v in [cam.origin,cam.basis.x,cam.basis.y,-cam.basis.z,Vector3(0.,half_y,znear),Vector3(t,0.,0.),Vector3(.35,.42,-.837),sigma_a,sigma_s]:
 		values.append_array(PackedFloat32Array([v.x,v.y,v.z,0.]))
 	values[19]=8.
-	values.resize(172)
+	values.resize(188)
 	for i in event_count:
 		for j in 2:
 			for k in 4:
 				values[36+j*64+i*4+k]=packets[i][j][k]
 	for i in 4:
-		values[164+i*2]=shift[i].x
-		values[165+i*2]=shift[i].y
+		values[164+i*2]=state.shift[i].x
+		values[165+i*2]=state.shift[i].y
+
+	for i in 4:
+		values[172+i]=state.squall[i]
+		values[176+i]=state.gust[i]
+	for i in 5:
+		values[180+i]=state.phases[i]
 
 func uniform_rd(i,type,rids):
 	var u=RDUniform.new()
@@ -90,7 +96,7 @@ func _render_callback(_type,render_data):
 	values[16]=values[17]*size.x/size.y
 	values[21]=-1. if last<0. or last>clock else clock-last
 	last=clock
-	rd.buffer_update(data,0,688,values.to_byte_array())
+	rd.buffer_update(data,0,752,values.to_byte_array())
 	var img=RenderingDevice.UNIFORM_TYPE_IMAGE
 	var tex=RenderingDevice.UNIFORM_TYPE_SAMPLER_WITH_TEXTURE
 	var uniforms=[uniform_rd(0,img,[buffers.get_color_layer(0)]),uniform_rd(1,tex,[nearest,buffers.get_depth_layer(0)]),uniform_rd(2,tex,[linear,ocean.gpu_texture(0)]),uniform_rd(3,tex,[linear,ocean.gpu_texture(1)]),uniform_rd(4,img,[scratch]),uniform_rd(5,RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,[data])]

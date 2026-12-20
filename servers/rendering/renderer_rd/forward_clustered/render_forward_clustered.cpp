@@ -2515,7 +2515,36 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 
 		RID alpha_framebuffer = rb_data.is_valid() ? rb_data->get_color_pass_fb(transparent_color_pass_flags) : color_only_framebuffer;
 		RenderListParameters render_list_params(render_list[RENDER_LIST_ALPHA].elements.ptr(), render_list[RENDER_LIST_ALPHA].element_info.ptr(), render_list[RENDER_LIST_ALPHA].elements.size(), reverse_cull, PASS_MODE_COLOR, transparent_color_pass_flags, rb_data.is_null(), p_render_data->directional_light_soft_shadows, rp_uniform_set, get_debug_draw_mode() == RSE::VIEWPORT_DEBUG_DRAW_WIREFRAME, Vector2(), p_render_data->scene_data->lod_distance_multiplier, p_render_data->scene_data->screen_mesh_lod_threshold, p_render_data->scene_data->view_count, 0, base_specialization, !is_reflection_probe);
-		_render_list_with_draw_list(&render_list_params, alpha_framebuffer, RD::DRAW_DEFAULT_ALL, Vector<Color>(), 0.0f, 0u, p_render_data->render_region);
+		// Opt-in Minamo convention. The first two priorities hold back and front
+		// water faces. Never split ordinary projects, probes or MSAA targets.
+		static const bool minamo_split = ProjectSettings::get_singleton()->get_setting("rendering/minamo/split_surface", false);
+		if (minamo_split && !is_reflection_probe && !use_msaa && rb_data.is_valid() && scene_state.used_screen_texture && scene_state.used_depth_texture) {
+			auto &list = render_list_params;
+			for (uint32_t priority = 0; priority < 2; priority++) {
+				int count = 0;
+				while (count < list.element_count && list.elements[count]->sort.priority == priority) {
+					count++;
+				}
+				if (count == 0) {
+					continue;
+				}
+				RENDER_TIMESTAMP(priority == 0 ? "Minamo back faces" : "Minamo front faces");
+				RenderListParameters water = list;
+				water.element_count = count;
+				_render_list_with_draw_list(&water, alpha_framebuffer, RD::DRAW_DEFAULT_ALL, Vector<Color>(), 0.0f, 0u, p_render_data->render_region);
+				list.elements += count;
+				list.element_info += count;
+				list.element_count -= count;
+				list.element_offset += count;
+				if (list.element_count > 0) {
+					_render_buffers_copy_screen_texture(p_render_data);
+					_render_buffers_copy_depth_texture(p_render_data);
+				}
+			}
+		}
+		if (render_list_params.element_count > 0) {
+			_render_list_with_draw_list(&render_list_params, alpha_framebuffer, RD::DRAW_DEFAULT_ALL, Vector<Color>(), 0.0f, 0u, p_render_data->render_region);
+		}
 	}
 
 	RD::get_singleton()->draw_command_end_label();

@@ -13,12 +13,27 @@ uniform vec4 event_a[16];
 uniform vec4 event_b[16];
 uniform int events=0;
 uniform vec4 squall=vec4(0.);
-uniform vec2 wind=vec2(1.,0.);
+uniform vec4 gust=vec4(0.);
+uniform float phases[5];
+float envelope(vec2 pos,float past){
+ vec2 d=(pos-squall.xy+gust.xy*past)/max(.001,squall.z);
+ return exp(-2.*dot(d,d));
+}
+float local_sea(vec2 p){
+ if(gust.z<=0.){return 0.;}
+ float trail=.45*envelope(p,0.)+.35*envelope(p,10.)+.2*envelope(p,32.);
+ float v=0.;
+ for(int i=0;i<5;i++){
+  float a=gust.w+.36*sin(17.*float(i)),k=.49+.39*float(i);
+  v+=cos(k*dot(p,vec2(cos(a),sin(a)))+phases[i])/(1.+float(i));
+ }
+ return gust.z*v*trail;
+}
 float packet(vec2 p){
- float result=0.;
+ float result=local_sea(p);
  for(int i=0;i<events;i++){
   vec4 a=event_a[i],b=event_b[i];
-  float age=seconds-a.z;
+  float age=a.z;
   if(age>=0.){
    float d=length(p-a.xy),q=(d-b.z*age)/a.w;
    result+=b.x*sin(min(age*8.,1.)*1.5707963)*exp(-q*q-age/b.w)*cos(6.2831853*(d-2.*b.z*age)/b.y)/sqrt(1.+d/a.w);

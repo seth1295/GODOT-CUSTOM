@@ -8,3 +8,4 @@ window/size/viewport_height=720
 [rendering]
 renderer/rendering_method="forward_plus"
 rendering_device/driver.windows="vulkan"
+minamo/split_surface=true

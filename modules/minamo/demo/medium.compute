@@ -10,7 +10,7 @@ layout(set=0,binding=5,std430) readonly buffer View {
  vec4 cam; vec4 right_axis; vec4 up_axis; vec4 forward_axis;
  vec4 lens; vec4 clock_data; vec4 sun4; vec4 sigma_a; vec4 sigma_s;
  vec4 event_a[16];vec4 event_b[16];
- vec2 shift[4];
+ vec2 shift[4];vec4 squall;vec4 gust;float phases[5];
 };
 layout(push_constant,std430)uniform Pass{int stage;int layers;int events;int steps;};
 const vec4 scales=vec4(250.,37.,7.3,1861.);
@@ -73,16 +73,17 @@ void main(){
   vec4 s=sample_at(p);
   vec3 color=s.rgb;
   if(s.a>.001&&s.a<1.){
-   vec2 q=uv*vec2(13.,8.);
-   q.y-=seconds*.57;
+   vec2 q=uv*vec2(12.,7.);
+   q.y-=seconds*.43+1.4*sin(floor(q.x)*76.);
    vec2 cell=floor(q);
    float seed=hash(cell);
-   vec2 offset=fract(q)-.5+.28*vec2(sin(seed*32.),cos(seed*61.));
-   float bead=(1.-smoothstep(.04,.195,length(offset)))*step(.36,seed);
+   vec2 offset=fract(q)-.5+.31*vec2(sin(seed*32.),cos(seed*61.));
+   offset.y*=.7+.5*seed;
+   float bead=(1.-smoothstep(.01,.048+.075*seed,length(offset)))*step(.6,seed);
    vec2 film=vec2(sin(q.x*2.+seconds),cos(q.y+q.x*.67))*s.a*s.a;
    ivec2 hit=p+ivec2((offset*bead*100.+film*4.)*float(size.y)/720.);
    color=mix(s.rgb,(sample_at(hit).rgb*2.+sample_at(hit+ivec2(1,1)).rgb+sample_at(hit-ivec2(1,1)).rgb)*.25,min(1.,2.*s.a));
-   color+=bead*s.a*max(0.,-offset.y)*.75;
+   color+=bead*s.a*max(0.,-offset.y)*.48;
   }
   imageStore(color_img,p,vec4(color,imageLoad(color_img,p).a));
  }
