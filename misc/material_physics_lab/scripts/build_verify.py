@@ -6,6 +6,10 @@ parser.add_argument("--root",type=Path,default=Path(r"D:\GROK\MaterialPhysicsLab
 parser.add_argument("--phase",choices=["baseline","native","package"],required=True)
 a=parser.parse_args()
 R=a.root.resolve(); E=R/"engine"; Q=R/"qa"; M=E/"misc/material_physics_lab"; B=E/"bin"
+revision=subprocess.check_output(["git","-C",str(E),"rev-parse","HEAD"],text=True).strip()
+if len(revision)!=40 or any(c not in "0123456789abcdef" for c in revision):raise SystemExit("Not a pinned Git revision")
+feed_path=R/"nuget-feed"/revision
+feature_packages=R/"nuget-feature-demo"/revision
 L=M if M.is_dir() else R/"staging"; Q.mkdir(exist_ok=True)
 env=os.environ.copy();env.update(TEMP=str(R/"temp"),TMP=str(R/"temp"),NUGET_PACKAGES=str(R/"nuget-packages"),DOTNET_CLI_HOME=str(R/"dotnet-home"),DOTNET_PROCESSOR_COUNT="4",DOTNET_CLI_TELEMETRY_OPTOUT="1",DOTNET_NOLOGO="1",UseSharedCompilation="false",MSBUILDDISABLENODEREUSE="1",BUILD_JOBS="4")
 e=B/"godot.windows.editor.x86_64.mono.exe"
@@ -42,19 +46,19 @@ def scons(target):
 def managed(prefix,feed=True):
     run(prefix+"-glue",[e,"--headless","--generate-mono-glue",E/"modules/mono/glue"],timeout=180)
     args=[sys.executable,E/"modules/mono/build_scripts/build_assemblies.py","--godot-output-dir",B,"--godot-platform","windows"]
-    if feed:args+=["--push-nupkgs-local",R/"nuget-feed"]
+    if feed:args+=["--push-nupkgs-local",feed_path]
     run(prefix+"-assemblies",args)
     if feed:
         # The fork's assembly driver owns package locations; push its generated SDK and bindings to a private local feed.
-        packages={p.name.lower() for p in (R/"nuget-feed").rglob("*.nupkg")}
+        packages={p.name.lower() for p in feed_path.rglob("*.nupkg")}
         expected=["godot.net.sdk.","godotsharp.","godotsharpeditor.","godot.sourcegenerators."]
         missing=[n for n in expected if not any(f.startswith(n) for f in packages)]
         if missing:raise SystemExit(f"Custom NuGet feed missing {missing}; available: {sorted(packages)}")
-        env["NUGET_PACKAGES"]=str(R/"nuget-feature-demo")
+        env["NUGET_PACKAGES"]=str(feature_packages)
 def inherited(prefix):
     run(prefix+"-inherited",[e,"--headless","--path",R/"baseline-probe","-s","res://inherited_probe.gd"],timeout=180)
     if "INHERITED_OK" not in (Q/(prefix+"-inherited.log")).read_text(errors="replace"):raise SystemExit("Inherited probe lacked success marker")
-def terminal(script):return ["powershell.exe","-NoProfile","-File",script,"-Root",R]
+def terminal(script):return ["powershell.exe","-NoProfile","-File",script,"-Root",R,"-Feed",feed_path]
 run("prepare-"+a.phase,terminal(L/"scripts/prepare.ps1"))
 if a.phase=="baseline":
     fmt=shutil.which("clang-format")
@@ -66,7 +70,7 @@ if a.phase=="baseline":
 if a.phase=="native":
     run("mechanics",["cmd.exe","/d","/c",str(L/"scripts/mechanics_tests.cmd"),str(R)])
     scons("editor");managed("feature");inherited("feature")
-    run("managed-demo",["dotnet","build","-c","Debug","-m:4","-p:UseSharedCompilation=false"],R/"demo")
+    run("managed-demo",["dotnet","build","-c","Debug","--force","-m:4","-p:UseSharedCompilation=false"],R/"demo")
     run("import",[e,"--headless","--editor","--import","--path",R/"demo"],timeout=240)
     run("typed-csharp",[e,"--headless","--path",R/"demo","res://BindingProbe.tscn"],timeout=150)
     if "MPL_TYPED_CSHARP=True" not in (Q/"typed-csharp.log").read_text(errors="replace"):raise SystemExit("C# smoke lacked success marker")
@@ -92,7 +96,7 @@ if a.phase=="native":
         if not (target/"before.png").is_file() or not (target/"after.png").is_file():raise SystemExit("Missing render")
     run("review-summary",[sys.executable,L/"scripts/review_results.py",Q])
     sys.exit(0)
-env["NUGET_PACKAGES"]=str(R/"nuget-feature-demo")
+env["NUGET_PACKAGES"]=str(feature_packages)
 scons("template_debug");scons("template_release")
 out=R/"dist";out.mkdir(exist_ok=True)
 for f in B.glob("godot.windows.*.x86_64.mono*.exe"):shutil.copy2(f,out/f.name)

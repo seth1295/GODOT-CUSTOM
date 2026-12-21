@@ -257,8 +257,9 @@ func run_qa()->void:
 	var frozen:=false
 	for attempt in 8:
 		if world.unload_region(area_min,ext):frozen=true;break
-		world.step(6000)
-		if not world.commit_voxels(tool):abort_run("Cross-page transfer could not safely checkpoint");return
+		# Do not propose new movement during an eviction drain. Leave non-boundary parcels active.
+		var drained:int=world.finish_boundary_transfers(area_min,ext,2048)
+		if drained<1 or not world.commit_voxels(tool):abort_run("Cross-page transfer could not safely checkpoint");return
 	if not frozen:abort_run("Could not surrender active lease to cold pages");return
 	var cold:Dictionary=world.get_diagnostics()
 	if int(cold.leased_cells)!=0 or int(cold.cold_pages)==0 or not bool(cold.conserved):abort_run("Cold page retained a duplicate resident owner");return

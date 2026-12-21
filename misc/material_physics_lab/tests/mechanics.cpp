@@ -36,6 +36,14 @@ int main(int argc,char**argv){
  check(stream.travelling()>0&&stream.detach(hot,frag)&&stream.cells.empty()&&stream.moving.empty()&&frag.travelling()>0&&frag.mass_ok()&&stream.mass_ok(),"unload active transfer into one exclusive cold owner");
  Domain recovered;check(recovered.restore(frag.save())&&stream.attach(recovered)&&stream.imported==initial&&stream.mass_ok(),"rehydrate page with moving mass intact");spin(stream);check(stream.mass_ok(),"reloaded active parcel settles exactly once");
  Domain edge=setup();edge.open_cell({0,1,0});edge.add({0,1,0},11,full);spin(edge);Domain reopened=setup();reopened.open_cell({0,0,0});spin(reopened);check(edge.attach(reopened),"reattach sleeping neighbouring page");spin(edge);check(edge.fill({0,0,0})>.99&&edge.mass_ok(),"sleeping material notices a reopened empty page below");
+ Domain drain=setup();box(drain,14,17,0,7,0,0);drain.add({15,4,0},15,full);drain.add({14,5,0},11,full);
+ check(drain.shear({15,4,0},{16,4,0},1e5,1)&&drain.shear({14,5,0},{14,4,0},1e5,1)&&drain.moving.size()==2,"stage one boundary and one resident parcel");
+ auto crosses_face=[](const Parcel &p){return (p.at.x<16)!=(p.to.x<16);};
+ auto pending_tick=drain.tick_id;auto pending_seq=drain.next_id;
+ check(drain.settle_selected(1,crosses_face)==1&&drain.settle_selected(1,crosses_face)==0&&drain.tick_id==pending_tick&&drain.next_id==pending_seq&&drain.moving.size()==1&&drain.mass_ok(),"finish only boundary transit without new work or losing resident transit");
+ std::set<P> leaving;for(const auto &entry:drain.cells)if(entry.first.x<16)leaving.insert(entry.first);Domain parked;
+ check(drain.detach(leaving,parked)&&!drain.travelling()&&parked.travelling()>0&&parked.mass_ok()&&drain.mass_ok(),"cross-page transaction drains while unrelated live parcel keeps its cold owner");
+ check(drain.attach(parked)&&drain.moving.size()==1&&drain.mass_ok(),"resumed in-page motion has exactly one live owner");
  Domain serial=setup();box(serial,0,15,0,12,0,7);for(int x=0;x<16;x+=2)for(int z=0;z<8;z+=2)serial.add({x,9,z},11,full);
  Domain parallel=serial;parallel.workers=4;for(int j=0;j<80;j++){serial.tick(1300);parallel.tick(1300);}check(serial.save()==parallel.save(),"serial and four-worker proposal reductions are identical");
  for(double dx:{.25,.5,1.}){Domain pile=setup();pile.dx=dx;box(pile,-8,8,0,15,-1,1);Mass voxel=Mass(dx*dx*dx*1560.*1e6);for(int i=1;i<=10;i++)pile.add({0,i,0},11,voxel);spin(pile,350);

@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <map>
 #include <set>
 #include <string>
@@ -37,6 +38,8 @@ struct Domain {
  bool compact(P p,double pressure);bool shear(P p,P to,double shear_pa,double seconds);
  double conductivity(P p)const;bool water_flux(P p,double rain_mps,double evap_mps,double seconds);
  void tick(size_t budget);
+ // Finish already-owned transfers without discovering new movement or advancing the tick.
+ size_t settle_selected(size_t budget, const std::function<bool(const Parcel&)> &accept = {});
  Mass settled()const; Mass travelling()const;
  bool mass_ok()const{return imported-exported==settled()+travelling();}
  double strength_pa(const Cell& c,double normal_pa)const;

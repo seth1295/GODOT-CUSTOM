@@ -80,12 +80,19 @@ Domain::Intent Domain::propose(P p)const{
  }
  if(best>0)return {p,dest,std::min(1.,best*.5/std::max(.001,f))*m.mobility};return {};
 }
-void Domain::tick(size_t budget){
- if(!budget)return;++tick_id;size_t i=0,settle_budget=std::max<size_t>(1,budget/2);
- for(auto it=moving.begin();it!=moving.end()&&i<settle_budget;){auto parcel=it->second;auto& b=cells.at(parcel.to);auto& a=parcel.payload;
+size_t Domain::settle_selected(size_t budget, const std::function<bool(const Parcel&)> &accept) {
+ size_t i=0;
+ for(auto it=moving.begin();it!=moving.end()&&i<budget;){
+ if(accept && !accept(it->second)){++it;continue;}
+ const auto &parcel=it->second;auto& b=cells.at(parcel.to);const auto& a=parcel.payload;
  double va=volume(a),vb=volume(b),total=va+vb; double new_void=(a.porosity*va+b.porosity*vb)/total;
  b.saturation=(a.saturation*va+b.saturation*vb)/total;b.pore_pa=(a.pore_pa*va+b.pore_pa*vb)/total;
  for(auto&v:a.mass)b.mass[v.first]+=v.second;b.porosity=new_void;dirty.insert(parcel.to);reserved.erase(parcel.to);wake(parcel.to);wake(parcel.at);it=moving.erase(it);i++;}
+ return i;
+}
+void Domain::tick(size_t budget){
+ if(!budget)return;++tick_id;
+ const size_t i=settle_selected(std::max<size_t>(1,budget/2));
  std::vector<P> current;size_t count=std::min(active.size(),budget-i);current.reserve(count);
  auto it=has_cursor?active.upper_bound(cursor):active.begin();for(size_t j=0;j<count;j++){if(it==active.end())it=active.begin();cursor=*it;has_cursor=true;current.push_back(*it);it=active.erase(it);}
  // Parallel read-only proposal discovery plus ordered, checked single-writer ownership transfers.

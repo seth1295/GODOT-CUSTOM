@@ -35,6 +35,7 @@ void MaterialPhysicsWorld::_bind_methods(){
  ClassDB::bind_method(D_METHOD("get_cell_state","voxel"),&MaterialPhysicsWorld::get_cell_state);
  ClassDB::bind_method(D_METHOD("get_diagnostics"),&MaterialPhysicsWorld::get_diagnostics);
  ClassDB::bind_method(D_METHOD("unload_region","origin","size"),&MaterialPhysicsWorld::unload_region);
+ ClassDB::bind_method(D_METHOD("finish_boundary_transfers","origin","size","max_parcels"),&MaterialPhysicsWorld::finish_boundary_transfers);
  ADD_SIGNAL(MethodInfo("surface_invalidated",PropertyInfo(Variant::AABB,"world_bounds")));
 }
 bool MaterialPhysicsWorld::open_world(const String&path,const String&key,double dx,Vector3 origin){
@@ -110,6 +111,16 @@ bool MaterialPhysicsWorld::restore_pages(Vector3i o,Vector3i n){
  if(!journal.load(page_key(p),rev,snap,post)||rev!=cold.at(p).rev||!frag.restore(snap)||frag.imported!=cold.at(p).mg)return restore();
  std::istringstream in(post);in.imbue(std::locale::classic());if(!read_images(in,im)||!domain.attach(frag))return restore();after.insert(im.begin(),im.end());cold.erase(p);}
  if(!persist())return restore();replay_pending=!after.empty();return true;
+}
+int64_t MaterialPhysicsWorld::finish_boundary_transfers(Vector3i o, Vector3i n, int max_parcels) {
+ std::lock_guard<std::mutex> g(gate);
+ if(!region(o,n)||world_key.empty()||replay_pending||max_parcels<1)return -1;
+ const auto lo=pg(cv(o)),hi=pg(cv(o+n-Vector3i(1,1,1)));
+ auto includes=[&](mpl::P t){return t.x>=lo.x&&t.x<=hi.x&&t.y>=lo.y&&t.y<=hi.y&&t.z>=lo.z&&t.z<=hi.z;};
+ return int64_t(domain.settle_selected(size_t(max_parcels),[&](const mpl::Parcel &parcel){
+ const auto a=pg(parcel.at),b=pg(parcel.to);
+ return !(a==b)&&(includes(a)||includes(b));
+ }));
 }
 bool MaterialPhysicsWorld::unload_region(Vector3i o,Vector3i n){
  std::lock_guard<std::mutex>g(gate);if(!region(o,n)||world_key.empty()||!domain.dirty.empty()||replay_pending)return false;

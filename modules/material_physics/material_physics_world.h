@@ -25,4 +25,5 @@ public:
  bool compact(Vector3i p,double pressure_pa);bool apply_hydraulic_shear(Vector3i p,Vector3i to,double shear_pa,double seconds);bool apply_surface_flux(Vector3i p,double rainfall_mps,double evaporation_mps,double seconds);
  void set_worker_count(int count);void step(int budget);bool commit_voxels(Object*tool);bool replay_voxels(Object*tool);
  Dictionary get_cell_state(Vector3i p);Dictionary get_diagnostics(); bool unload_region(Vector3i origin,Vector3i size);
+ int64_t finish_boundary_transfers(Vector3i origin, Vector3i size, int max_parcels);
 };
