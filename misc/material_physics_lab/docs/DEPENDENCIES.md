@@ -1,0 +1,8 @@
+# Distribution inventory
+- Godot Engine 4.8, MIT. Retain the complete root LICENSE.txt and COPYRIGHT.txt from this exact fork, not just the in-house module notices. All inherited third-party entries remain applicable to the corresponding built configurations.
+- Minamo and the in-house swell extensions, Botanica and NativeTerrain: inherited unchanged from base 5d4f0dbdf33bc019e39ab6d6b0b6a0a4785fb8a2. Preserve their existing source genealogy/notices; the commission does not relicense inherited software.
+- Zylann's Voxel Tools v1.7x, dependency pin 75d3c6d996ed2331c80edcd8c3ebc947afc0f041. Project GDExtension, not compiled inside our module. Runtime copies are taken from the tested NativeTerrainLab's Windows add-on alongside its original LICENSE.md. See the full dependency inventory at VoxelTerrainLab/Pass02/DEPENDENCIES.md.
+- Windows system SQLite (winsqlite3.dll) is dynamically loaded from System32. We do not redistribute that operating-system DLL. SQLite API documentation: https://sqlite.org/c3ref/intro.html . Material journal schema is original.
+- Microsoft .NET SDK/runtime, GodotSharp and platform redistributables: package the same revision's GodotSharp build, NuGet notices and engine licences. Do not label runtime libraries as original material mechanics.
+- GeologyLab's catalogue JSON is supplied locally at packaging via an explicit path; stable IDs are inputs. No geological texture pack or environmental lab source copied into engine Git. Island 09 archive is read-only, not copied into source, binaries or distribution.
+- No Dirt Town code/assets. No DEM, MPM or external terrain engine was incorporated as part of the new module; these are documented research comparisons.
