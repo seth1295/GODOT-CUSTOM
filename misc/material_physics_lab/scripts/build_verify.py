@@ -1,9 +1,10 @@
 """Windows-only reproducible build/validation driver. No writes in reference projects."""
 from pathlib import Path
-import argparse, datetime, hashlib, json, os, shutil, subprocess, sys, time, uuid
+import argparse, datetime, hashlib, json, os, re, shutil, subprocess, sys, time, uuid
 parser=argparse.ArgumentParser()
 parser.add_argument("--root",type=Path,default=Path(r"D:\GROK\MaterialPhysicsLab"))
-parser.add_argument("--phase",choices=["baseline","native","package"],required=True)
+parser.add_argument("--phase",choices=["baseline","native","package","repackage"],required=True)
+parser.add_argument("--jobs",type=int,choices=range(1,5),default=2)
 a=parser.parse_args()
 R=a.root.resolve(); E=R/"engine"; Q=R/"qa"; M=E/"misc/material_physics_lab"; B=E/"bin"
 revision=subprocess.check_output(["git","-C",str(E),"rev-parse","HEAD"],text=True).strip()
@@ -11,7 +12,7 @@ if len(revision)!=40 or any(c not in "0123456789abcdef" for c in revision):raise
 feed_path=R/"nuget-feed"/revision
 feature_packages=R/"nuget-feature-demo"/revision
 L=M if M.is_dir() else R/"staging"; Q.mkdir(exist_ok=True)
-env=os.environ.copy();env.update(TEMP=str(R/"temp"),TMP=str(R/"temp"),NUGET_PACKAGES=str(R/"nuget-packages"),DOTNET_CLI_HOME=str(R/"dotnet-home"),DOTNET_PROCESSOR_COUNT="4",DOTNET_CLI_TELEMETRY_OPTOUT="1",DOTNET_NOLOGO="1",UseSharedCompilation="false",MSBUILDDISABLENODEREUSE="1",BUILD_JOBS="4")
+env=os.environ.copy();env.update(TEMP=str(R/"temp"),TMP=str(R/"temp"),NUGET_PACKAGES=str(R/"nuget-packages"),DOTNET_CLI_HOME=str(R/"dotnet-home"),DOTNET_PROCESSOR_COUNT=str(a.jobs),DOTNET_CLI_TELEMETRY_OPTOUT="1",DOTNET_NOLOGO="1",UseSharedCompilation="false",MSBUILDDISABLENODEREUSE="1",BUILD_JOBS=str(a.jobs))
 e=B/"godot.windows.editor.x86_64.mono.exe"
 def run(label,argv,cwd=E,timeout=None):
     args=list(map(str,argv)); print(f"{label}: {subprocess.list2cmdline(args)}",flush=True)
@@ -42,7 +43,7 @@ def run(label,argv,cwd=E,timeout=None):
     (Q/"last-stage.json").write_text(json.dumps(progress,indent=2),"utf-8")
     if p.returncode:raise SystemExit(f"{label} failed ({p.returncode}), see {Q/(label+'.log')}")
 def scons(target):
-    run("build-"+target,[sys.executable,"-m","SCons","platform=windows","arch=x86_64","target="+target,"d3d12=no","accesskit=no","optimize=speed","debug_symbols=no","module_mono_enabled=yes","-j4"])
+    run("build-"+target,[sys.executable,"-m","SCons","platform=windows","arch=x86_64","target="+target,"d3d12=no","accesskit=no","optimize=speed","debug_symbols=no","module_mono_enabled=yes",f"-j{a.jobs}"])
 def managed(prefix,feed=True):
     run(prefix+"-glue",[e,"--headless","--generate-mono-glue",E/"modules/mono/glue"],timeout=180)
     args=[sys.executable,E/"modules/mono/build_scripts/build_assemblies.py","--godot-output-dir",B,"--godot-platform","windows"]
@@ -70,7 +71,7 @@ if a.phase=="baseline":
 if a.phase=="native":
     run("mechanics",["cmd.exe","/d","/c",str(L/"scripts/mechanics_tests.cmd"),str(R)])
     scons("editor");managed("feature");inherited("feature")
-    run("managed-demo",["dotnet","build","-c","Debug","--force","-m:4","-p:UseSharedCompilation=false"],R/"demo")
+    run("managed-demo",["dotnet","build","-c","Debug","--force",f"-m:{a.jobs}","-p:UseSharedCompilation=false"],R/"demo")
     run("import",[e,"--headless","--editor","--import","--path",R/"demo"],timeout=240)
     run("typed-csharp",[e,"--headless","--path",R/"demo","res://BindingProbe.tscn"],timeout=150)
     if "MPL_TYPED_CSHARP=True" not in (Q/"typed-csharp.log").read_text(errors="replace"):raise SystemExit("C# smoke lacked success marker")
@@ -96,6 +97,13 @@ if a.phase=="native":
         if not (target/"before.png").is_file() or not (target/"after.png").is_file():raise SystemExit("Missing render")
     run("review-summary",[sys.executable,L/"scripts/review_results.py",Q])
     sys.exit(0)
+if a.phase=="repackage":
+    # A packaging-only commit still receives matching editor/templates and newly generated SDK assemblies.
+    scons("editor");managed("feature");inherited("feature")
+    run("managed-demo",["dotnet","build","-c","Debug","--force",f"-m:{a.jobs}","-p:UseSharedCompilation=false"],R/"demo")
+    run("import",[e,"--headless","--editor","--import","--path",R/"demo"],timeout=240)
+if not (R/"demo/MaterialPhysicsLab.sln").is_file():
+    raise SystemExit("The exportable C# demo must include MaterialPhysicsLab.sln.")
 env["NUGET_PACKAGES"]=str(feature_packages)
 scons("template_debug");scons("template_release")
 out=R/"dist";out.mkdir(exist_ok=True)
@@ -124,8 +132,47 @@ if engine_sha[:9] not in (Q/"dist-console-version.log").read_text(errors="replac
 run("dist-editor-project",[dist_editor,"--editor","--path",R/"demo","res://MaterialLab.tscn","--rendering-method","forward_plus","--resolution","960x540","--quit-after","90"],cwd=out,timeout=240)
 run("dist-typed-csharp",[dist_editor,"--headless","--path",R/"demo","res://BindingProbe.tscn"],cwd=out,timeout=150)
 if "MPL_TYPED_CSHARP=True" not in (Q/"dist-typed-csharp.log").read_text(errors="replace"):raise SystemExit("Shipped editor did not run typed .NET binding")
+def require_log(label,*markers):
+    path=Q/(label+".log")
+    raw=path.read_text(encoding="utf-8",errors="replace")
+    plain=re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]","",raw)
+    errors=[line.strip() for line in plain.splitlines() if re.match(r"\s*(?:SCRIPT )?ERROR:",line)]
+    missing=[m for m in markers if m not in plain]
+    if errors or missing:
+        evidence=dict(step=label+"-proof",state="failed",exit=1,log=str(path),errors=errors[:12],missing=missing,
+                      utc=datetime.datetime.now(datetime.timezone.utc).isoformat())
+        (Q/"last-stage.json").write_text(json.dumps(evidence,indent=2),encoding="utf-8")
+        with (Q/"job-status.jsonl").open("a",encoding="utf-8") as f:f.write(json.dumps(evidence)+"\n")
+        raise SystemExit(f"{label} produced {len(errors)} runtime/export errors or missing markers {missing}; see {path}")
+    return plain
+
+# Godot may exit zero after the .NET exporter reports an exception. Fail closed on actual errors.
+require_log("dist-editor-project","Vulkan","Forward+")
+require_log("dist-typed-csharp","MPL_TYPED_CSHARP=True")
+export_root=R/"out"
+completed=[]
 for typ in ["debug","release"]:
-    exe=R/"out"/(typ+"/MaterialPhysicsLab.exe");exe.parent.mkdir(exist_ok=True,parents=True)
-    run("export-"+typ,[dist_editor,"--headless","--path",R/"demo","--export-"+typ,"Windows Desktop",exe],timeout=900)
-    run("run-export-"+typ,[exe,"--headless","res://BindingProbe.tscn"],cwd=exe.parent,timeout=180)
-    if "MPL_TYPED_CSHARP=True" not in (Q/("run-export-"+typ+".log")).read_text(errors="replace"):raise SystemExit("exported C# success marker missing")
+    exe=export_root/typ/"MaterialPhysicsLab.exe";exe.parent.mkdir(exist_ok=True,parents=True)
+    export_label="export-"+typ
+    run(export_label,[dist_editor,"--headless","--path",R/"demo","--export-"+typ,"Windows Desktop",exe],timeout=900)
+    require_log(export_label)
+    if not exe.is_file() or not exe.with_suffix(".pck").is_file():
+        raise SystemExit(f"{typ} export did not create its executable and external PCK")
+    # Templates forbid editor scene-path overrides. Run the actual shipped main scene, which has an opt-in QA flow.
+    for scene in ["stations","island"]:
+        export_profile="export-qa-"+typ+"-"+scene+"-"+uuid.uuid4().hex[:8]
+        extra=["--island"] if scene=="island" else []
+        for phase in ["edit","reload"]:
+            label=f"run-export-{typ}-{scene}-{phase}"
+            run(label,[exe,"--headless","--","--qa="+phase,"--profile="+export_profile,*extra],cwd=exe.parent,timeout=360)
+            markers=["custom_build."+engine_sha[:9],"MPL_TYPED_REAL_LEASE=True"]
+            if phase=="edit":markers+=["MPL_REAL_CROSS_PAGE","MPL_COLLISION","MPL_REAL_EVICT_RELOAD","MPL_REAL_VOXELS_OK"]
+            else:markers+=["MPL_RELOAD"]
+            require_log(label,*markers)
+    completed.append(typ)
+erfiles=sorted(f for typ in completed for f in (export_root/typ).rglob("*") if f.is_file())
+(export_root/"EXPORTS-SHA256.txt").write_text("".join(digest(f)+"  "+f.relative_to(export_root).as_posix()+"\n" for f in erfiles),encoding="utf-8")
+finished={"source_revision":engine_sha,"verified_variants":completed,"tests_per_variant":["station edit/reload","Island 09 edit/reload"],"export_files":len(erfiles),
+          "utc":datetime.datetime.now(datetime.timezone.utc).isoformat()}
+(Q/"VERIFIED-EXPORTS.json").write_text(json.dumps(finished,indent=2)+"\n",encoding="utf-8")
+print("MPL_PACKAGE_VERIFIED",json.dumps(finished),flush=True)
