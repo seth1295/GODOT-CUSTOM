@@ -36,6 +36,12 @@ if a.phase=='editor':
  for mode in ('write','verify'):
   run('native-cross-chunk-'+mode,common+['--headless','--script',tests/'native_access.gd','--','--mode='+mode,'--database='+db],['NATIVE05_ACCESS_RESULT','"failures":0'])
  if a.archive:run('real-island-native-base',common+['--headless','--script',tests/'native_height_provider.gd','--','--archive='+str(a.archive.resolve())],['NATIVE05_NTBASE','"failures":0'])
+ # Use a separate immutable-origin snapshot of the actual earlier GDExtension QA save if available.
+ legacy_db=pathlib.Path(os.environ['APPDATA'])/'Godot'/'app_userdata'/'MazeWorld - Ground Pad'/'mazeworld_qa_20cm_12000mm.sqlite'
+ if legacy_db.is_file():
+  if run('copy-original-QA-save',[sys.executable,here/'prepare_legacy_fixture.py',legacy_db,out]):
+   run('read-legacy-QA-save',common+['--headless','--script',tests/'legacy_save.gd','--','--manifest='+str(out/'legacy-qa-manifest.json')],['NATIVE05_LEGACY','"failures":0'])
+ else:print('Historical QA save not present; legacy compatibility check was not run.',flush=True)
  # Deliberate fresh processes for restart acceptance, NOT the performance benchmark.
  for cm,mode,reset in [(10,'full',True),(10,'persist',False),(10,'reset',True),(20,'bench',True),(25,'bench',True)]:
   run(f'original-{cm}-{mode}',common+video+['--','--qa='+mode,'--voxel-cm='+str(cm)]+(['--reset-terrain'] if reset else []),['QA '],limit=220)

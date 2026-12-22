@@ -45,17 +45,17 @@ Dictionary reject(Error why) {
 }
 
 Dictionary VoxelLodTerrain::read_material_patch(Vector3i origin, Vector3i size) const {
-	if (!Thread::is_main_thread()) return reject(ERR_UNAVAILABLE);
+	if (!::Thread::is_main_thread()) return reject(ERR_UNAVAILABLE);
 	if (!is_inside_tree() || !checked_patch(*this, origin, size)) return reject(ERR_INVALID_PARAMETER);
 	const real_t spacing = lattice_spacing(*this);
 	if (spacing <= 0) return reject(ERR_INVALID_PARAMETER);
 	const Box3i box(origin, size);
-	auto &data = get_storage();
-	if (!data.is_area_loaded(box)) return reject(ERR_BUSY);
+	auto &storage = get_storage();
+	if (!storage.is_area_loaded(box)) return reject(ERR_BUSY);
 	VoxelBuffer tmp(VoxelBuffer::ALLOCATOR_POOL);
-	const VoxelFormat fmt = data.get_format();
+	const VoxelFormat fmt = storage.get_format();
 	tmp.create(size, &fmt);
-	if (!data.copy_checked(origin, tmp, WORLD_MASK, false, true)) return reject(ERR_BUSY);
+	if (!storage.copy_checked(origin, tmp, WORLD_MASK, false, true)) return reject(ERR_BUSY);
 	const int count = size.x * size.y * size.z;
 	PackedFloat32Array sdf;
 	PackedInt32Array ids;
@@ -78,7 +78,7 @@ Dictionary VoxelLodTerrain::read_material_patch(Vector3i origin, Vector3i size) 
 }
 
 Dictionary VoxelLodTerrain::sample_world_material(Vector3 world) const {
-	if (!Thread::is_main_thread()) return reject(ERR_UNAVAILABLE);
+	if (!::Thread::is_main_thread()) return reject(ERR_UNAVAILABLE);
 	if (!is_inside_tree() || !world.is_finite() || lattice_spacing(*this) <= 0) return reject(ERR_INVALID_PARAMETER);
 	const Vector3 v = to_local(world).round();
 	const Box3i bounds = get_voxel_bounds();
@@ -98,16 +98,16 @@ Dictionary VoxelLodTerrain::sample_world_material(Vector3 world) const {
 
 Error VoxelLodTerrain::commit_material_patch(Vector3i origin, Vector3i size,
 		const PackedFloat32Array &sdf_metres, const PackedInt32Array &material_ids) {
-	if (!Thread::is_main_thread()) return ERR_UNAVAILABLE;
+	if (!::Thread::is_main_thread()) return ERR_UNAVAILABLE;
 	if (!is_inside_tree() || !checked_patch(*this, origin, size)) return ERR_INVALID_PARAMETER;
 	const real_t spacing = lattice_spacing(*this);
 	if (spacing <= 0) return ERR_INVALID_PARAMETER;
 	const int count = size.x * size.y * size.z;
 	if (count != sdf_metres.size() || count != material_ids.size()) return ERR_INVALID_PARAMETER;
 	const Box3i box(origin,size);
-	auto &data = get_storage();
-	if (!data.is_area_loaded(box)) return ERR_BUSY;
-	const VoxelFormat fmt = data.get_format();
+	auto &storage = get_storage();
+	if (!storage.is_area_loaded(box)) return ERR_BUSY;
+	const VoxelFormat fmt = storage.get_format();
 	const uint32_t bits = VoxelBuffer::get_depth_bit_count(fmt.depths[VoxelBuffer::CHANNEL_TYPE]);
 	const uint64_t max_id = bits >= 32 ? uint64_t(INT32_MAX) : (uint64_t(1) << bits) - 1;
 	const float *s = sdf_metres.ptr(); const int32_t *m = material_ids.ptr();
@@ -122,8 +122,8 @@ Error VoxelLodTerrain::commit_material_patch(Vector3i origin, Vector3i size,
 	}
 	tmp.compress_uniform_channels();
 	// Pre-generate existing terrain before selectively replacing these two channels. Do not clear metadata.
-	data.pre_generate_box(box);
-	if (!data.paste_resident_edit(origin, tmp, WORLD_MASK)) return ERR_BUSY;
+	storage.pre_generate_box(box);
+	if (!storage.paste_resident_edit(origin, tmp, WORLD_MASK)) return ERR_BUSY;
 	post_edit_area(box,true);
 	return OK;
 }
