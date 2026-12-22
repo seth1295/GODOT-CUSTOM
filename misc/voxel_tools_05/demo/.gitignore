@@ -1,0 +1,7 @@
+.godot/
+height_*.rf
+soil/*.jpg
+soil/*.import
+export_presets.cfg
+*.uid
+zylann_testing_dir/
