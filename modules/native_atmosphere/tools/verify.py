@@ -49,6 +49,8 @@ def main():
     if args.phase=="build":
         for target in ("editor","template_debug"):
             command=[sys.executable, "-u", "-m", "SCons", "platform=windows","arch=x86_64","target="+target,"module_mono_enabled=no","optimize=speed","debug_symbols=no","angle=no","d3d12=no","accesskit=no","-j4"]
+            if (ENGINE/"modules"/"voxel"/"config.py").exists():
+                command.extend(["voxel_sqlite=yes","voxel_tests="+("yes" if target=="editor" else "no")])
             if args.cache:
                 command.extend(["--cache-readonly","cache_path="+args.cache.resolve().as_posix(),"cache_limit=0"])
             run("build-"+target,command,check_errors=False)
@@ -60,7 +62,7 @@ def main():
         text=preset.read_text(encoding="utf-8").replace("[preset.0.options]","[preset.0.options]\ncustom_template/debug=\""+template.as_posix()+"\"\napplication/modify_resources=false")
         preset.write_text(text,encoding="utf-8")
         run("editor-import",[editor,"--headless","--path",proj,"--import"])
-        for script in ("qa","parity","clock"):
+        for script in ("qa","parity","clock","inherited"):
             run(script,[editor,"--headless","--path",proj,"--script",f"res://tests/{script}.gd"])
         run("editor-open",[editor,"--editor","--path",proj,"--rendering-method","forward_plus","--rendering-driver","vulkan","--quit-after","120","res://Viewer.tscn"])
         run("windows-export",[editor,"--headless","--path",proj,"--export-debug","Windows Desktop", export])
