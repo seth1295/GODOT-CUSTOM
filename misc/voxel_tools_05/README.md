@@ -41,3 +41,5 @@ From this directory: `python prepare_reference.py`; point the delivered editor a
 
 The matrix defines what is tested, **not** a claim that every test has passed. See the evidence record for exact results and outstanding limitations.
 
+
+Local compatibility patch: CPU detail normal tiles store RGBA8 with opaque alpha to match both the native atlas and the GPU tile layout; octahedral tiles retain RG8. The upstream GPU/CPU comparison is retained, including its original numerical tolerance, and additionally checks the CPU byte layout. Historical save formats and resolution profiles are unchanged.

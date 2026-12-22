@@ -190,6 +190,13 @@ void test_normalmap_render_gpu() {
 			false
 	);
 
+	// CPU and GPU must use the same RGBA8 layout, including an opaque alpha byte.
+	const unsigned int tile_pixels = math::squared(uint32_t(detail_texture_settings.tile_resolution_min));
+	ZN_TEST_ASSERT(detail_textures_data.normals.size() == detail_textures_data.tiles.size() * tile_pixels * 4);
+	for (size_t i = 3; i < detail_textures_data.normals.size(); i += 4) {
+		ZN_TEST_ASSERT(detail_textures_data.normals[i] == 255);
+	}
+
 	DetailImages images = store_normalmap_data_to_images(
 			detail_textures_data,
 			detail_texture_settings.tile_resolution_min,

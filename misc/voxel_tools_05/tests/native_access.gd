@@ -71,7 +71,16 @@ func run() -> void:
 	check("all 27 ids across X/Z and Y block seams",got["material_ids"]==ids)
 	var maxerr:float=0
 	for i in 27:maxerr=maxf(maxerr,absf(float(got["sdf_metres"][i])-sdf[i]))
-	check("sdf in metres, independent from material",maxerr < 0.003)
+	# Validate each stored pair against the native SDF16 format, in addition to its derived metric bound.
+	var oracle:=VoxelBuffer.new();oracle.create(3,3,3)
+	var exact:=true
+	for z in 3:
+		for x in 3:
+			for y in 3:
+				var index: int=(z*3+x)*3+y
+				oracle.set_voxel_f(sdf[index]/0.5,x,y,z,VoxelBuffer.CHANNEL_SDF)
+				if float(got["sdf_metres"][index])!=oracle.get_voxel_f(x,y,z,VoxelBuffer.CHANNEL_SDF)*0.5:exact=false
+	check("sdf in metres, native encoding exact and within one quantization step",exact and maxerr<=0.5*500.0/32767.0+0.000001)
 	var cell:=ORIGIN+Vector3i(2,1,1)
 	var sample:=t.sample_world_material(t.to_global(Vector3(cell)))
 	check("world conversion ZXY",sample["ok"] and int(sample["material_id"])==ids[16])

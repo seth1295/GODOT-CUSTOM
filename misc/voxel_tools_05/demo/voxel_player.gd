@@ -50,7 +50,7 @@ func setup(g) -> void:
 	camera.add_child(shovel)
 	shovel.position = Vector3(0.38,-0.42,-0.85)
 	shovel.rotation_degrees = Vector3(102,0,-20)
-	if not OS.get_cmdline_user_args().any(func(a): return a.begins_with("--qa=")):
+	if not automated:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 func _unhandled_input(event: InputEvent) -> void:

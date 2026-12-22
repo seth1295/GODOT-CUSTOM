@@ -22,6 +22,23 @@ def run(label, cmd, markers=(),limit=180):
  txt=log.read_text(encoding='utf8',errors='replace')
  rec={'label':label,'exit':rc,'seconds':round(time.monotonic()-start,2),'missing':[m for m in markers if m not in txt],
       'errors':[l for l in txt.splitlines() if any(s in l for s in ('SCRIPT ERROR:', 'Parse Error:', 'FATAL:', 'ERROR:'))]}
+ if label=='upstream-native-tests':
+  # Pinned upstream deliberately calls these failing APIs. Only classify the exact diagnostic
+  # while in its own negative test; all other errors, incomplete execution and crashes still fail.
+  expected={
+   "test_voxel_graph_issue471":"ERROR: The graph requires at least one input node matching 'test_input' (InputX). Add the missing node or remove the input in I/O settings.",
+   "test_voxel_graph_empty_image":"ERROR: No compiled graph available",
+   "test_fast_noise_2_empty_encoded_node_tree":"ERROR: Encoded node tree is empty.",
+   "test_voxel_mesh_sdf_issue463":'ERROR: Condition "!zylann::godot::try_get(d, \\"res\\", res)" is true.',
+  }
+  active=''; seen=set(); unexpected=[]; rec['expected_diagnostics']=[]
+  for line in txt.splitlines():
+   if line.startswith('Running test '):active=line.split('`')[1]
+   if line not in rec['errors']:continue
+   if active not in seen and line==expected.get(active):
+    rec['expected_diagnostics'].append({'test':active,'message':line});seen.add(active)
+   else:unexpected.append(line)
+  rec['errors']=unexpected
  rec['ok']=rc==0 and not rec['missing'] and not rec['errors'];records.append(rec)
  (out/(a.phase+'-checks.json')).write_text(json.dumps(records,indent=2))
  print(label,rec['ok'],rc,'missing',rec['missing'],'errors',rec['errors'][:3],flush=True)
@@ -44,7 +61,7 @@ if a.phase=='editor':
  else:print('Historical QA save not present; legacy compatibility check was not run.',flush=True)
  # Deliberate fresh processes for restart acceptance, NOT the performance benchmark.
  for cm,mode,reset in [(10,'full',True),(10,'persist',False),(10,'reset',True),(20,'bench',True),(25,'bench',True)]:
-  run(f'original-{cm}-{mode}',common+video+['--','--qa='+mode,'--voxel-cm='+str(cm)]+(['--reset-terrain'] if reset else []),['QA '],limit=220)
+  run(f'original-{cm}-{mode}',common+video+['--','--qa='+mode,'--voxel-cm='+str(cm)]+(['--reset-terrain'] if reset else []),['TERRAIN_READY','QA COMPLETE failures=0'],limit=220)
  run('transition-masks-render',common+video+['--script',tests/'lod_surface.gd'],['NATIVE05_LOD'],limit=150)
  if saved.is_dir():
   for f in saved.iterdir():
@@ -54,12 +71,12 @@ elif a.phase=='benchmark':
 else:
  if not a.template or not a.template.is_file():sys.exit("Provide the matching non-Mono template")
  exp=out/'windows-export';exp.mkdir(exist_ok=True)
- text='[preset.0]\nname="Native 05 Windows"\nplatform="Windows Desktop"\nrunnable=true\nadvanced_options=false\nexport_filter="all_resources"\ninclude_filter="*.rf,*.json,*.gdshader"\nexclude_filter=""\nexport_path=""\n[preset.0.options]\ncustom_template/debug="'+a.template.resolve().as_posix()+'"\nbinary_format/embed_pck=false\napplication/modify_resources=false\n'
+ text='[preset.0]\nname="Native 05 Windows"\nplatform="Windows Desktop"\nrunnable=true\nadvanced_options=false\nexport_filter="all_resources"\ninclude_filter="*.rf,*.json,*.gdshader"\nexclude_filter="zylann_testing_dir/*"\nexport_path=""\n[preset.0.options]\ncustom_template/debug="'+a.template.resolve().as_posix()+'"\nbinary_format/embed_pck=false\napplication/modify_resources=false\n'
  (demo/'export_presets.cfg').write_text(text,encoding='utf8')
  exe=exp/'VoxelTools05.exe'
  run('export-debug',common+['--headless','--export-debug','Native 05 Windows',exe],limit=240)
  if exe.is_file() and exe.with_suffix('.pck').is_file():
-  run('native-export-dig-and-fill',[exe]+video+['--','--qa=bench','--voxel-cm=20','--reset-terrain'],['QA ','TERRAIN_READY'],limit=210)
+  run('native-export-dig-and-fill',[exe]+video+['--','--qa=bench','--voxel-cm=20','--reset-terrain'],['QA COMPLETE failures=0','TERRAIN_READY'],limit=210)
  else:sys.exit('missing export')
 sys.exit(0 if records and all(r['ok'] for r in records) else 1)
 

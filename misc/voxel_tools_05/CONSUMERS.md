@@ -1,0 +1,12 @@
+# Consumer contract (not integration of other commissions)
+
+| Consumer | Reads | Writes / invalidation |
+| --- | --- | --- |
+| NativeTerrain | A configured `VoxelGeneratorNTBase` reads initial heights from the existing open `NTIslandStore`. No secondary height cache or base archive is created. | None. The stream owns voxel edits; do not reconstruct an edited location from its base height. |
+| Geology | Read present material and occupied/empty from one `read_material_patch` call, or a nearest-sample `sample_world_material` call. | Assign the existing geological ID in the TYPE channel, alongside the current or new SDF. This module does not reinterpret IDs, invent another catalogue, or identify strata from soil textures. |
+| MaterialPhysics | Read a bounded LOD0 patch, in metres, after it is loaded. Use scene-thread ownership to take snapshots; a solver may operate on its own snapshot off-thread. | Commit the SDF and IDs together on the scene thread. A scheduler must arbitrate overlaps and ensure stale snapshots cannot overwrite newer edits. Material mass, physical parcel ownership, moisture, solver state and their crash recovery are not owned by this engine module. |
+| Freshwater / coastal | React to `volume_invalidated(world_bounds, voxel_origin, voxel_size)`; query present occupancy in the changed region after it becomes resident. A column height alone cannot establish connectivity through a tunnel. | Recompute hydraulic occupancy/connectivity in the consumer, not in the immutable heightfield. No water volume or water simulation is implemented in 05. Wait for actual collision regeneration before sampling from physics collision. |
+
+The region API returns an explicit error for out-of-bounds or unavailable data; retry `ERR_BUSY` after streaming. First generate transient base values when appropriate, but never treat an unknown block as unedited. A write checks every addressed block under its spatial write lock before changing any block, then sets the edited/dirty flags before allowing eviction. A single call publishes a consistent SDF+TYPE patch; applying a series of patches is **not** an all-region transaction. SQLite persistence is separately acknowledged by the save completion tracker.
+
+Native registration and the existing extension share class names. Use one implementation per editor/game instance. This demo does not contain, discover or require the GDExtension library. The project is not a drop-in claim for the APIs or threading assumptions of downstream labs: those integrations need their own adapters and validation.

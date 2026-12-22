@@ -31,9 +31,9 @@ func _ready() -> void:
 		get_tree().quit(3)
 		return
 	player=PlayerScript.new()
+	player.automated=qa!=""
 	player.setup(ground)
 	player.position=Vector3(0,3,0)
-	player.automated=qa!=""
 	add_child(player)
 	player.camera.current=true
 	var hud:=CanvasLayer.new()
