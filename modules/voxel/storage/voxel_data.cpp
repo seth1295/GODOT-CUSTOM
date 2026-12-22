@@ -328,12 +328,18 @@ void VoxelData::copy(
 		const unsigned int channels_mask,
 		const bool with_metadata
 ) const {
+	copy_checked(min_pos, dst_buffer, channels_mask, with_metadata, false);
+}
+
+bool VoxelData::copy_checked(
+		Vector3i min_pos, VoxelBuffer &dst_buffer, unsigned int channels_mask, bool with_metadata, bool require_loaded
+) const {
 	ZN_PROFILE_SCOPE();
 
 #ifdef DEBUG_ENABLED
 	if (channels_mask == 0) {
 		ZN_PRINT_WARNING("copy was called with empty channel mask, nothing will be copied");
-		return;
+		return false;
 	}
 #endif
 
@@ -351,6 +357,18 @@ void VoxelData::copy(
 	const Box3i blocks_box = Box3i(min_pos, dst_buffer.get_size()).downscaled(data_lod0.map.get_block_size());
 	SpatialLock3D::Read srlock(data_lod0.spatial_lock, BoxBounds3i(blocks_box));
 
+	// Hold the outer region lock all the way from the residency check through copy. An eviction
+	// cannot interleave here and make an edited block temporarily look like untouched base terrain.
+	if (require_loaded) {
+		if (_streaming_enabled) {
+			RWLockRead rlock(data_lod0.map_lock);
+			if (!blocks_box.all_cells_match([&](Vector3i p) { return data_lod0.map.has_block(p); })) {
+				return false;
+			}
+		} else if (!_full_load_completed) {
+			return false;
+		}
+	}
 	if (generator.is_null()) {
 		RWLockRead rlock(data_lod0.map_lock);
 		// Only gets blocks we have voxel data of. Other blocks will be air.
@@ -403,6 +421,29 @@ void VoxelData::copy(
 				with_metadata
 		);
 	}
+	return true;
+}
+
+// A native cross-block edit must either replace both channels everywhere, or do nothing. Mark
+// edited/dirty while holding the same eviction-excluding lock; notification and LOD work follow.
+bool VoxelData::paste_resident_edit(Vector3i min_pos, const VoxelBuffer &src, unsigned int channels_mask) {
+	Lod &lod = _lods[0];
+	const Box3i blocks = Box3i(min_pos, src.get_size()).downscaled(lod.map.get_block_size());
+	SpatialLock3D::Write region_lock(lod.spatial_lock, BoxBounds3i(blocks));
+	RWLockRead map_lock(lod.map_lock);
+	if (!blocks.all_cells_match([&](Vector3i p) {
+		const VoxelDataBlock *b = lod.map.get_block(p);
+		return b != nullptr && b->has_voxels();
+	})) {
+		return false;
+	}
+	lod.map.paste(min_pos, src, channels_mask, false, false);
+	blocks.for_each_cell([&](Vector3i p) {
+		VoxelDataBlock *b = lod.map.get_block(p);
+		b->set_modified(true);
+		b->set_edited(true);
+	});
+	return true;
 }
 
 void VoxelData::paste(

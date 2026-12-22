@@ -120,6 +120,7 @@ func run(w,kind: String) -> void:
 	if mode=="persist" or mode=="reset":
 		var previous: Dictionary=JSON.parse_string(FileAccess.get_file_as_string(output_dir+"/%dcm_full.json"%world.cm))
 		var samples: Dictionary=previous.get("results",{}).get("persistence_samples",{})
+		record("reference_contains_all_four_saved_probes",samples.has_all(["hole","filled","roof","cavity"]))
 		for k in ["hole","filled","roof"]:
 			if not samples.has(k): continue
 			var s: Dictionary=samples[k]

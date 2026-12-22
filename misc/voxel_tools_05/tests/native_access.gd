@@ -81,6 +81,8 @@ func run() -> void:
 		var home:=viewer.position
 		viewer.position+=Vector3(510,0,510)
 		check("observed actual LOD0 eviction",await wait_until(func():return int(t.debug_get_data_block_info(Vector3(1,0,1),0)["loading_state"])==0))
+		var unavailable:=t.read_material_patch(ORIGIN,SIZE)
+		check("no base fallback or partial write after true eviction",not bool(unavailable.get("ok",true)) and unavailable.get("error")==ERR_BUSY and t.commit_material_patch(ORIGIN,SIZE,sdf,ids)==ERR_BUSY)
 		viewer.position=home
 		check("re-read original 27 ids after re-load",await wait_until(loaded) and t.read_material_patch(ORIGIN,SIZE)["material_ids"]==ids)
 	print("NATIVE05_ACCESS_RESULT ",JSON.stringify({"mode":mode,"checks":checks,"failures":fails,"sdf_max_error_m":maxerr}))

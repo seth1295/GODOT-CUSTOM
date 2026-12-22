@@ -121,6 +121,10 @@ public:
 			const bool with_metadata
 	) const;
 
+	// Checked native consumer paths. Do not substitute a base sample for an unknown streamed edit.
+	bool copy_checked(Vector3i origin, VoxelBuffer &dst, unsigned int mask, bool metadata, bool require_loaded) const;
+	bool paste_resident_edit(Vector3i origin, const VoxelBuffer &src, unsigned int mask);
+
 	// Pastes voxel data in a box at LOD0.
 	// `channels_mask` bits tell which channel is pasted.
 	// If `use_mask` is used, will only write voxels of the source buffer that are not equal to `mask_value`.

@@ -1,5 +1,6 @@
 #include "voxel_generator_nt_base.h"
 #if defined(ZN_GODOT) && defined(MODULE_NATIVE_TERRAIN_ENABLED)
+#include "core/object/class_db.h"
 #include "core/os/thread.h"
 #include <cmath>
 namespace zylann::voxel {

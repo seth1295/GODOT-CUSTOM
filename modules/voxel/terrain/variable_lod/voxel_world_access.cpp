@@ -2,6 +2,7 @@
 #include "voxel_lod_terrain.h"
 
 #ifdef ZN_GODOT
+#include "core/object/class_db.h"
 #include "core/os/thread.h"
 #include <cmath>
 #include <limits>
@@ -54,7 +55,7 @@ Dictionary VoxelLodTerrain::read_material_patch(Vector3i origin, Vector3i size) 
 	VoxelBuffer tmp(VoxelBuffer::ALLOCATOR_POOL);
 	const VoxelFormat fmt = data.get_format();
 	tmp.create(size, &fmt);
-	data.copy(origin, tmp, WORLD_MASK, false);
+	if (!data.copy_checked(origin, tmp, WORLD_MASK, false, true)) return reject(ERR_BUSY);
 	const int count = size.x * size.y * size.z;
 	PackedFloat32Array sdf;
 	PackedInt32Array ids;
@@ -122,7 +123,7 @@ Error VoxelLodTerrain::commit_material_patch(Vector3i origin, Vector3i size,
 	tmp.compress_uniform_channels();
 	// Pre-generate existing terrain before selectively replacing these two channels. Do not clear metadata.
 	data.pre_generate_box(box);
-	data.paste(origin,tmp,WORLD_MASK,false,false);
+	if (!data.paste_resident_edit(origin, tmp, WORLD_MASK)) return ERR_BUSY;
 	post_edit_area(box,true);
 	return OK;
 }
