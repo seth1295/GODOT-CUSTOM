@@ -1,0 +1,558 @@
+{
+  "native_git_revision": "e2d413744a4954d7ce646837f0db86cd5151bd48",
+  "builds": {
+    "editor": {
+      "log": "editor-20261222-233331.log",
+      "last": "EXIT 0 after 75.19s"
+    },
+    "template_debug": {
+      "log": "template_debug-20261222-233447.log",
+      "last": "EXIT 0 after 52.58s"
+    }
+  },
+  "native_upstream_tests": [
+    "test_wrap",
+    "test_int32_to_string_base10",
+    "test_string_base10_to_int32",
+    "test_voxel_buffer_metadata",
+    "test_voxel_buffer_metadata_gd",
+    "test_voxel_buffer_paste_masked",
+    "test_voxel_buffer_paste_masked_metadata",
+    "test_voxel_buffer_paste_masked_metadata_oob",
+    "test_image_range_grid",
+    "test_box3i_intersects",
+    "test_box3i_for_inner_outline",
+    "test_voxel_data_map_paste_fill",
+    "test_voxel_data_map_paste_mask",
+    "test_voxel_data_map_paste_dst_mask",
+    "test_voxel_data_map_copy",
+    "test_encode_weights_packed_u16",
+    "test_copy_3d_region_zxy",
+    "test_voxel_graph_invalid_connection",
+    "test_voxel_graph_generator_default_graph_compilation",
+    "test_voxel_graph_sphere_on_plane",
+    "test_voxel_graph_clamp_simplification",
+    "test_voxel_graph_generator_expressions",
+    "test_voxel_graph_generator_expressions_2",
+    "test_voxel_graph_generator_texturing",
+    "test_voxel_graph_equivalence_merging",
+    "test_voxel_graph_generate_block_with_input_sdf",
+    "test_voxel_graph_functions_pass_through",
+    "test_voxel_graph_functions_nested_pass_through",
+    "test_voxel_graph_functions_autoconnect",
+    "test_voxel_graph_functions_io_mismatch",
+    "test_voxel_graph_functions_misc",
+    "test_voxel_graph_issue461",
+    "test_voxel_graph_fuzzing",
+    "test_voxel_graph_issue427",
+    "test_voxel_graph_hash",
+    "test_voxel_graph_issue471",
+    "test_voxel_graph_unused_single_texture_output",
+    "test_voxel_graph_spots2d_optimized_execution_map",
+    "test_voxel_graph_unused_inner_output",
+    "test_voxel_graph_function_execute",
+    "test_voxel_graph_image",
+    "test_voxel_graph_many_weight_outputs",
+    "test_voxel_graph_many_subdivisions",
+    "test_voxel_graph_non_square_image",
+    "test_voxel_graph_empty_image",
+    "test_voxel_graph_4_default_weights",
+    "test_island_finder",
+    "test_unordered_remove_if",
+    "test_instance_data_serialization",
+    "test_transform_3d_array_zxy",
+    "test_octree_update",
+    "test_octree_find_in_box",
+    "test_get_curve_monotonic_sections",
+    "test_voxel_buffer_create",
+    "test_block_serializer",
+    "test_block_serializer_stream_peer",
+    "test_region_file",
+    "test_voxel_stream_region_files",
+    "test_voxel_stream_region_files_lods",
+    "test_fast_noise_2_basic",
+    "test_fast_noise_2_empty_encoded_node_tree",
+    "test_run_blocky_random_tick",
+    "test_flat_map",
+    "test_expression_parser",
+    "test_voxel_mesher_cubes",
+    "test_threaded_task_runner_misc",
+    "test_threaded_task_runner_debug_names",
+    "test_task_priority_values",
+    "test_voxel_mesh_sdf_issue463",
+    "test_normalmap_render_gpu",
+    "test_slot_map",
+    "test_box_blur",
+    "test_threaded_task_postponing",
+    "test_spatial_lock_misc",
+    "test_spatial_lock_spam",
+    "test_spatial_lock_dependent_map_chunks",
+    "test_discord_soakil_copypaste",
+    "test_voxel_stream_sqlite_key_string_csd_encoding",
+    "test_voxel_stream_sqlite_key_blob80_encoding",
+    "test_voxel_stream_sqlite_basic",
+    "test_voxel_stream_sqlite_coordinate_format",
+    "test_voxel_stream_sqlite_transaction_recovery",
+    "test_sdf_hemisphere",
+    "test_fnl_range",
+    "test_voxel_buffer_set_channel_bytes",
+    "test_voxel_buffer_get_channel_bytes",
+    "test_voxel_buffer_issue769",
+    "test_raycast_sdf",
+    "test_raycast_blocky",
+    "test_raycast_blocky_no_cache_graph",
+    "test_voxel_graph_constant_reduction",
+    "test_transvoxel_issue772",
+    "test_instance_generator_material_filter_issue774",
+    "test_spot_noise",
+    "test_voxel_graph_multiple_function_instances",
+    "test_voxel_graph_issue783",
+    "test_voxel_graph_broad_block",
+    "test_voxel_graph_set_default_input_by_name",
+    "test_voxel_graph_get_io_indices"
+  ],
+  "checks": {
+    "editor": [
+      {
+        "label": "fresh-editor-import",
+        "exit": 0,
+        "seconds": 10.92,
+        "missing": [],
+        "errors": [],
+        "ok": true
+      },
+      {
+        "label": "visible-full-editor",
+        "exit": 0,
+        "seconds": 14.75,
+        "missing": [],
+        "errors": [],
+        "ok": true
+      },
+      {
+        "label": "upstream-native-tests",
+        "exit": 0,
+        "seconds": 59.2,
+        "missing": [],
+        "errors": [],
+        "expected_diagnostics": [
+          {
+            "test": "test_voxel_graph_issue471",
+            "message": "ERROR: The graph requires at least one input node matching 'test_input' (InputX). Add the missing node or remove the input in I/O settings."
+          },
+          {
+            "test": "test_voxel_graph_empty_image",
+            "message": "ERROR: No compiled graph available"
+          },
+          {
+            "test": "test_fast_noise_2_empty_encoded_node_tree",
+            "message": "ERROR: Encoded node tree is empty."
+          },
+          {
+            "test": "test_voxel_mesh_sdf_issue463",
+            "message": "ERROR: Condition \"!zylann::godot::try_get(d, \"res\", res)\" is true."
+          },
+          {
+            "test": "test_voxel_stream_sqlite_transaction_recovery",
+            "message": "ERROR: cannot start a transaction within a transaction"
+          }
+        ],
+        "ok": true
+      },
+      {
+        "label": "native-cross-chunk-write",
+        "exit": 0,
+        "seconds": 1.55,
+        "missing": [],
+        "errors": [],
+        "ok": true
+      },
+      {
+        "label": "native-cross-chunk-verify",
+        "exit": 0,
+        "seconds": 0.77,
+        "missing": [],
+        "errors": [],
+        "ok": true
+      },
+      {
+        "label": "real-island-native-base",
+        "exit": 0,
+        "seconds": 0.53,
+        "missing": [],
+        "errors": [],
+        "ok": true
+      },
+      {
+        "label": "copy-original-QA-save",
+        "exit": 0,
+        "seconds": 0.27,
+        "missing": [],
+        "errors": [],
+        "ok": true
+      },
+      {
+        "label": "read-legacy-QA-save",
+        "exit": 0,
+        "seconds": 0.47,
+        "missing": [],
+        "errors": [],
+        "ok": true
+      },
+      {
+        "label": "original-10-full",
+        "exit": 0,
+        "seconds": 27.69,
+        "missing": [],
+        "errors": [],
+        "ok": true
+      },
+      {
+        "label": "original-10-persist",
+        "exit": 0,
+        "seconds": 11.64,
+        "missing": [],
+        "errors": [],
+        "ok": true
+      },
+      {
+        "label": "original-10-reset",
+        "exit": 0,
+        "seconds": 9.59,
+        "missing": [],
+        "errors": [],
+        "ok": true
+      },
+      {
+        "label": "original-20-bench",
+        "exit": 0,
+        "seconds": 23.58,
+        "missing": [],
+        "errors": [],
+        "ok": true
+      },
+      {
+        "label": "original-25-bench",
+        "exit": 0,
+        "seconds": 19.91,
+        "missing": [],
+        "errors": [],
+        "ok": true
+      },
+      {
+        "label": "transition-masks-render",
+        "exit": 0,
+        "seconds": 27.78,
+        "missing": [],
+        "errors": [],
+        "ok": true
+      }
+    ],
+    "export": [
+      {
+        "label": "export-debug",
+        "exit": 0,
+        "seconds": 10.97,
+        "missing": [],
+        "errors": [],
+        "ok": true
+      },
+      {
+        "label": "native-export-dig-and-fill",
+        "exit": 0,
+        "seconds": 22.77,
+        "missing": [],
+        "errors": [],
+        "ok": true
+      }
+    ],
+    "benchmark": [
+      {
+        "label": "warmed-three-profiles-one-launch",
+        "exit": 0,
+        "seconds": 192.72,
+        "missing": [],
+        "errors": [],
+        "ok": true
+      }
+    ]
+  },
+  "artifacts": {
+    "engine\\godot.windows.editor.x86_64.console.exe": {
+      "bytes": 293376,
+      "sha256": "8728bba2585305196a4ba1a7962e2b44874b4cbd98e56d2628146ebe36c6d42b",
+      "pe": "AMD64 PE32+",
+      "clr_directory": [
+        0,
+        0
+      ],
+      "imports": [
+        "KERNEL32.dll",
+        "SHLWAPI.dll",
+        "api-ms-win-core-version-l1-1-1.dll",
+        "api-ms-win-core-version-l1-1-0.dll"
+      ]
+    },
+    "engine\\godot.windows.editor.x86_64.exe": {
+      "bytes": 164251648,
+      "sha256": "3739977539d42f2843d750eee47b582588123f842d159f9360f954f100ef5f44",
+      "pe": "AMD64 PE32+",
+      "clr_directory": [
+        0,
+        0
+      ],
+      "imports": [
+        "WINMM.dll",
+        "KERNEL32.dll",
+        "ole32.dll",
+        "OLEAUT32.dll",
+        "USER32.dll",
+        "GDI32.dll",
+        "SHLWAPI.dll",
+        "api-ms-win-shcore-scaling-l1-1-1.dll",
+        "SHELL32.dll",
+        "ADVAPI32.dll",
+        "IMM32.dll",
+        "bcrypt.dll",
+        "CRYPT32.dll",
+        "AVRT.dll",
+        "dwmapi.dll",
+        "DWrite.dll",
+        "HID.DLL",
+        "api-ms-win-core-winrt-string-l1-1-0.dll",
+        "dbghelp.dll",
+        "IPHLPAPI.DLL",
+        "WSOCK32.dll",
+        "WS2_32.dll",
+        "ntdll.dll"
+      ]
+    },
+    "engine\\godot.windows.template_debug.x86_64.console.exe": {
+      "bytes": 292864,
+      "sha256": "ea061372550b4340b9c3a3ac648c87b617ebad28dfed449e3c391544d62a25ed",
+      "pe": "AMD64 PE32+",
+      "clr_directory": [
+        0,
+        0
+      ],
+      "imports": [
+        "KERNEL32.dll",
+        "SHLWAPI.dll",
+        "api-ms-win-core-version-l1-1-1.dll",
+        "api-ms-win-core-version-l1-1-0.dll"
+      ]
+    },
+    "engine\\godot.windows.template_debug.x86_64.exe": {
+      "bytes": 73637888,
+      "sha256": "3d87011cd812925efaf1ae441a9e7b9a017d98c69be6858eaf26ecfd0b9a6690",
+      "pe": "AMD64 PE32+",
+      "clr_directory": [
+        0,
+        0
+      ],
+      "imports": [
+        "WINMM.dll",
+        "KERNEL32.dll",
+        "ole32.dll",
+        "OLEAUT32.dll",
+        "USER32.dll",
+        "GDI32.dll",
+        "SHLWAPI.dll",
+        "api-ms-win-shcore-scaling-l1-1-1.dll",
+        "SHELL32.dll",
+        "ADVAPI32.dll",
+        "IMM32.dll",
+        "bcrypt.dll",
+        "CRYPT32.dll",
+        "AVRT.dll",
+        "dwmapi.dll",
+        "DWrite.dll",
+        "HID.DLL",
+        "api-ms-win-core-winrt-string-l1-1-0.dll",
+        "dbghelp.dll",
+        "IPHLPAPI.DLL",
+        "WSOCK32.dll",
+        "WS2_32.dll",
+        "ntdll.dll"
+      ]
+    },
+    "play\\VoxelTools05.exe": {
+      "bytes": 73637888,
+      "sha256": "3d87011cd812925efaf1ae441a9e7b9a017d98c69be6858eaf26ecfd0b9a6690",
+      "pe": "AMD64 PE32+",
+      "clr_directory": [
+        0,
+        0
+      ],
+      "imports": [
+        "WINMM.dll",
+        "KERNEL32.dll",
+        "ole32.dll",
+        "OLEAUT32.dll",
+        "USER32.dll",
+        "GDI32.dll",
+        "SHLWAPI.dll",
+        "api-ms-win-shcore-scaling-l1-1-1.dll",
+        "SHELL32.dll",
+        "ADVAPI32.dll",
+        "IMM32.dll",
+        "bcrypt.dll",
+        "CRYPT32.dll",
+        "AVRT.dll",
+        "dwmapi.dll",
+        "DWrite.dll",
+        "HID.DLL",
+        "api-ms-win-core-winrt-string-l1-1-0.dll",
+        "dbghelp.dll",
+        "IPHLPAPI.DLL",
+        "WSOCK32.dll",
+        "WS2_32.dll",
+        "ntdll.dll"
+      ]
+    },
+    "play\\VoxelTools05.console.exe": {
+      "bytes": 292864,
+      "sha256": "ea061372550b4340b9c3a3ac648c87b617ebad28dfed449e3c391544d62a25ed",
+      "pe": "AMD64 PE32+",
+      "clr_directory": [
+        0,
+        0
+      ],
+      "imports": [
+        "KERNEL32.dll",
+        "SHLWAPI.dll",
+        "api-ms-win-core-version-l1-1-1.dll",
+        "api-ms-win-core-version-l1-1-0.dll"
+      ]
+    },
+    "play\\VoxelTools05.pck": {
+      "bytes": 105627180,
+      "sha256": "549e8b6b1cd5eeb98ae35c4f0b02269657c4b9c1a8ada790dbc00f4e125bad85"
+    }
+  },
+  "benchmark": {
+    "failures": 0,
+    "gpu": "NVIDIA GeForce RTX 2080",
+    "launches": 1,
+    "profiles": [
+      {
+        "camera_route": "14*sin(0.18t), 10*sin(0.12t) metres",
+        "edits": 23,
+        "frames": 3513,
+        "mean_fps": 78.0620193744466,
+        "measured_s": 45.002679,
+        "p50_ms": 12.705,
+        "p95_ms": 15.475,
+        "p99_ms": 18.796,
+        "profile_cm": 10,
+        "size": [
+          1600.0,
+          900.0
+        ],
+        "vram_reported_mib": 460.309768676758,
+        "warmup_s": 15,
+        "worst_ms": 42.616
+      },
+      {
+        "camera_route": "14*sin(0.18t), 10*sin(0.12t) metres",
+        "edits": 23,
+        "frames": 3823,
+        "mean_fps": 84.9394717946853,
+        "measured_s": 45.008521,
+        "p50_ms": 11.935,
+        "p95_ms": 13.993,
+        "p99_ms": 17.407,
+        "profile_cm": 20,
+        "size": [
+          1600.0,
+          900.0
+        ],
+        "vram_reported_mib": 456.185012817383,
+        "warmup_s": 15,
+        "worst_ms": 33.991
+      },
+      {
+        "camera_route": "14*sin(0.18t), 10*sin(0.12t) metres",
+        "edits": 23,
+        "frames": 4047,
+        "mean_fps": 89.9324919649085,
+        "measured_s": 45.000421,
+        "p50_ms": 11.108,
+        "p95_ms": 13.329,
+        "p99_ms": 16.273,
+        "profile_cm": 25,
+        "size": [
+          1600.0,
+          900.0
+        ],
+        "vram_reported_mib": 453.433090209961,
+        "warmup_s": 15,
+        "worst_ms": 38.652
+      }
+    ]
+  },
+  "legacy": {
+    "blocks": 16,
+    "byte_identical": 16,
+    "failures": 0,
+    "legacy_db_sha256": "dd88447384202a9b07b8c95776769c075ac3cccac70e92cb5b0b4e593777318f"
+  },
+  "transitions": {
+    "background_pixels": 0,
+    "detector_calibrated": true,
+    "mask_mismatch": 0,
+    "png": 0,
+    "probed_active_blocks": 319,
+    "transition_blocks": 134,
+    "transition_masks": {
+      "1": 23,
+      "16": 24,
+      "17": 6,
+      "18": 6,
+      "2": 26,
+      "20": 1,
+      "22": 2,
+      "32": 22,
+      "33": 10,
+      "34": 6,
+      "36": 2,
+      "37": 1,
+      "38": 1,
+      "4": 2,
+      "6": 2
+    }
+  },
+  "island": {
+    "failures": 0,
+    "lods": [
+      0,
+      1
+    ],
+    "profiles": [
+      {
+        "bound_m": 0.0076306273689993,
+        "depth": 1,
+        "maxerror_m": 0.00761198997497559,
+        "samples": 160
+      },
+      {
+        "bound_m": 1e-05,
+        "depth": 2,
+        "maxerror_m": 0.0,
+        "samples": 160
+      }
+    ]
+  },
+  "material_write": {
+    "checks": 13,
+    "failures": 0,
+    "mode": "write",
+    "sdf_max_error_m": 0.00614827871322632
+  },
+  "material_restart": {
+    "checks": 6,
+    "failures": 0,
+    "mode": "verify",
+    "sdf_max_error_m": 0.00614827871322632
+  }
+}

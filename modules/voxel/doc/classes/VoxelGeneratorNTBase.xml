@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="VoxelGeneratorNTBase" inherits="VoxelGenerator" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>Generates an initial voxel field from an immutable NativeTerrain archive.</brief_description>
+	<description>Assign to VoxelLodTerrain after configuring. The terrain's transform must match the world origin and uniform lattice spacing. Persist changes through VoxelStreamSQLite, not the source archive.</description>
+	<tutorials></tutorials>
+	<methods><method name="configure"><return type="int" enum="Error" /><param index="0" name="opened_archive" type="NTIslandStore" /><param index="1" name="metres_per_voxel" type="float" /><param index="2" name="world_origin_metres" type="Vector3" /><param index="3" name="default_material_id" type="int" /><description>Configure exactly once on the main thread before sharing this resource with a terrain. Uses a previously opened NTIslandStore.</description></method></methods>
+</class>
