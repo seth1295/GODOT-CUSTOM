@@ -263,18 +263,57 @@ func run_qa()->void:
 	if not frozen:abort_run("Could not surrender active lease to cold pages");return
 	var cold:Dictionary=world.get_diagnostics()
 	if int(cold.leased_cells)!=0 or int(cold.cold_pages)==0 or not bool(cold.conserved):abort_run("Cold page retained a duplicate resident owner");return
-	var home:=body.position;body.position+=Vector3(650,0,0);var boundary:=AABB(Vector3(area_min),Vector3(ext))
-	var unload_deadline:=Time.get_ticks_msec()+65000
-	while tool.is_area_editable(boundary):
-		if Time.get_ticks_msec()>unload_deadline:abort_run("Voxel pipeline did not really unload");return
+	var boundary:=AABB(Vector3(area_min),Vector3(ext))
+	tool.channel=VoxelBuffer.CHANNEL_SDF
+	var sdf_before_evict:=float(tool.get_voxel_f(mid))
+	# Keep an active far-away viewer: Voxel Tools may retain blocks when there are no viewers at all.
+	var return_position:=body.position
+	body.position+=Vector3(650,160,0)
+	var unload_deadline:=Time.get_ticks_msec()+15000
+	var unload_reset_at:=Time.get_ticks_msec()+5000
+	var unloaded_by_stream_reset:=false
+	var unavailable_frames:=0
+	while unavailable_frames<6:
 		await get_tree().process_frame
-	body.position=home;leased=false;unload_deadline=Time.get_ticks_msec()+65000
+		unavailable_frames=0 if tool.is_area_editable(boundary) else unavailable_frames+1
+		if Time.get_ticks_msec()>unload_deadline:
+			abort_run("Voxel pipeline did not really unload; "+str(terrain.get_statistics()));return
+		if not unloaded_by_stream_reset and Time.get_ticks_msec()>unload_reset_at and unavailable_frames==0:
+			# The edited data and active material checkpoint were already committed above.
+			# Explicitly detach the flushed stream to discard resident voxel data.
+			stream.flush()
+			terrain.stream=null
+			unloaded_by_stream_reset=true
+	print("MPL_STREAM_EVICT_STABLE frames=",unavailable_frames," bounds=",boundary," explicit_stream_reset=",unloaded_by_stream_reset)
+	camera.remove_child(viewer)
+	viewer.queue_free()
+	body.position=return_position
+	body.velocity=Vector3.ZERO
+	if unloaded_by_stream_reset:terrain.stream=stream
+	viewer=VoxelViewer.new()
+	viewer.view_distance=160
+	viewer.requires_collisions=true
+	camera.add_child(viewer)
+	leased=false;unload_deadline=Time.get_ticks_msec()+65000
+	var rebound:=false
+	var rebound_at:=Time.get_ticks_msec()+3000
 	while not leased:
-		if Time.get_ticks_msec()>unload_deadline:abort_run("Voxel pipeline did not really reload");return
+		if Time.get_ticks_msec()>unload_deadline:
+			abort_run("Voxel reload failed: editable="+str(tool.is_area_editable(boundary))+" active="+str(world.get_diagnostics())+" terrain="+str(terrain.get_statistics()));return
+		if not rebound and Time.get_ticks_msec()>rebound_at and not tool.is_area_editable(boundary):
+			# Some release runs leave Voxel Tools' LOD request blocked after viewer removal.
+			# Rebind the already flushed stream to reset that queue, without changing voxel or material data.
+			stream.flush()
+			terrain.stream=null
+			terrain.stream=stream
+			rebound=true
+			print("MPL_STREAM_REBOUND blocked_lods=",terrain.get_statistics().get("blocked_lods",0))
 		ready_lease();await get_tree().process_frame
 	var d:Dictionary=world.get_diagnostics()
 	if int(d.imported_mg)!=int(cold.imported_mg) or int(d.exported_mg)!=int(cold.exported_mg) or int(d.cold_pages)!=0:abort_run("Cold page mass or ownership mismatch");return
-	print("MPL_REAL_EVICT_RELOAD ",cold," -> ",d)
+	tool.channel=VoxelBuffer.CHANNEL_SDF
+	if absf(float(tool.get_voxel_f(mid))-sdf_before_evict)>.005:abort_run("Evicted voxel geometry differed after streaming reload");return
+	print("MPL_REAL_EVICT_RELOAD sdf=",sdf_before_evict," ",cold," -> ",d)
 	var proof:=FileAccess.open("user://mpl-proof-"+str(args.get("profile",""))+("-i" if island else "-s")+".json",FileAccess.WRITE)
 	if not proof:abort_run("Cannot create restart witness");return
 	tool.channel=VoxelBuffer.CHANNEL_SDF

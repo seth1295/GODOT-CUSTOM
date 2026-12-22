@@ -21,3 +21,6 @@ Only report stages with affirmative evidence:
 8. Submission: open a PR only once reviewable on the actual canonical integration target and approved source is available remotely. Never merge automatically. If publishing fails, report the exact remote failure and commit IDs, retain the branch.
 
 Manual tools: Mouse captures view, WASD moves, F2 changes inspection flight/walking, left/right excavate/deposit, M+click wets, C+click compacts, ] selects deposit class, Tab advances the ten stations, V probes material state, F5 saves. Data and diagnostics are real; debug text and rendered marker never own material mass. No modifications to other labs, immutable terrain or survival game.
+
+## Cold-page export regression
+The exported QA fixture moves a real VoxelViewer beyond the original region and requires six consecutive frames in which the original voxel edit bounds are unavailable. If viewer recentering stalls, the fixture flushes the existing SQLite stream and explicitly resets it, then still verifies that the old bounds became unavailable. After returning, compare the edited SDF before eviction and after lease restoration; verify material conservation, cold page ownership and a separate process restart. The stream-reset fallback is test-only. Production movement, physical state and solver configuration are unchanged.

@@ -166,7 +166,7 @@ for typ in ["debug","release"]:
             label=f"run-export-{typ}-{scene}-{phase}"
             run(label,[exe,"--headless","--","--qa="+phase,"--profile="+export_profile,*extra],cwd=exe.parent,timeout=360)
             markers=["custom_build."+engine_sha[:9],"MPL_TYPED_REAL_LEASE=True"]
-            if phase=="edit":markers+=["MPL_REAL_CROSS_PAGE","MPL_COLLISION","MPL_REAL_EVICT_RELOAD","MPL_REAL_VOXELS_OK"]
+            if phase=="edit":markers+=["MPL_REAL_CROSS_PAGE","MPL_COLLISION","MPL_STREAM_EVICT_STABLE","MPL_REAL_EVICT_RELOAD","MPL_REAL_VOXELS_OK"]
             else:markers+=["MPL_RELOAD"]
             require_log(label,*markers)
     completed.append(typ)
