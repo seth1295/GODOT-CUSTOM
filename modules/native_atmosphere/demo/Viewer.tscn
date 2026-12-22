@@ -1,0 +1,8 @@
+[gd_scene load_steps=3 format=3]
+[ext_resource type="Script" path="res://Viewer.gd" id="1"]
+[sub_resource type="AtmosphereWeather" id="Weather"]
+
+[node name="AtmosphereLab" type="Node3D"]
+script = ExtResource("1")
+
+weather = SubResource("Weather")

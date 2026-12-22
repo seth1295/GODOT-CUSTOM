@@ -1,0 +1,12 @@
+config_version=5
+[application]
+config/name="Native Atmosphere 09"
+run/main_scene="res://Viewer.tscn"
+[display]
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/vsync/vsync_mode=0
+[rendering]
+renderer/rendering_method="forward_plus"
+renderer/rendering_method.mobile="mobile"
+environment/defaults/default_clear_color=Color(0.05,0.07,0.1,1)
