@@ -1,0 +1,6 @@
+.godot/
+height_*.rf
+soil/*.jpg
+soil/*.import
+export_presets.cfg
+*.uid
