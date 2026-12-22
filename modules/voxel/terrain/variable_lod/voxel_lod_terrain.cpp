@@ -585,6 +585,10 @@ void VoxelLodTerrain::set_mesh_block_visual_active(
 // The provided box must be at LOD0 coordinates.
 void VoxelLodTerrain::post_edit_area(Box3i p_box, bool update_mesh) {
 	ZN_PROFILE_SCOPE();
+#ifdef ZN_GODOT
+	// Tools can complete edits on workers. Resolve scene transforms/notify consumers on the main thread.
+	call_deferred(SNAME("_world_patch_invalidated"), p_box.position, p_box.size);
+#endif
 	{
 		MutexLock lock(_update_data->state.edit_notifications.mutex);
 		_data->mark_area_modified(p_box, &_update_data->state.edit_notifications.edited_blocks_lod0, update_mesh);
@@ -618,6 +622,9 @@ void VoxelLodTerrain::post_edit_area(Box3i p_box, bool update_mesh) {
 }
 
 void VoxelLodTerrain::post_edit_modifiers(Box3i p_voxel_box) {
+#ifdef ZN_GODOT
+	call_deferred(SNAME("_world_patch_invalidated"),p_voxel_box.position,p_voxel_box.size);
+#endif
 	// clear_cached_blocks_in_voxel_area(*_data, p_voxel_box);
 	_data->clear_cached_blocks_in_voxel_area(p_voxel_box);
 	// Not sure if it is worth re-caching these blocks. We may see about that in the future if performance is an issue.
@@ -3789,6 +3796,9 @@ bool VoxelLodTerrain::_b_is_area_meshed(AABB aabb, int lod_index) const {
 }
 
 void VoxelLodTerrain::_bind_methods() {
+#ifdef ZN_GODOT
+	bind_world_access();
+#endif
 	using Self = VoxelLodTerrain;
 
 	// Material

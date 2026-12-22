@@ -9,7 +9,7 @@ func _initialize() -> void:
 		print("ARCHIVE_OPEN_FAILED"); quit(1);return
 	var gen:=VoxelGeneratorNTBase.new()
 	var offset:=Vector3(12.5,17,-41.5)
-	var scale_m:=.5
+	var scale_m:=0.5
 	if gen.configure(store,scale_m,offset,18)!=OK:
 		print("GENERATOR_CONFIG_FAILED");quit(1);return
 	var tested:=0
@@ -31,9 +31,9 @@ func _initialize() -> void:
 					# Fixed-point SDF saturates away from the surface; only numeric near-surface values are compared.
 					if absf(expect)<3:
 						tested+=1;maxerr=maxf(maxerr,absf(got-expect))
-					if (got<0)!=(expect<0) and absf(expect)>.003:failures+=1
+					if (got<0)!=(expect<0) and absf(expect)>0.003:failures+=1
 					if vox.get_voxel(x,y,z,VoxelBuffer.CHANNEL_TYPE)!=(18 if expect<0 else 0):failures+=1
-	if maxerr>.003 or tested==0:failures+=1
+	if maxerr>0.003 or tested==0:failures+=1
 	print("NATIVE05_NTBASE ",JSON.stringify({"lods":[0,1],"near_samples":tested,"error_m":maxerr,"failures":failures}))
 	quit(0 if failures==0 else 1)
 

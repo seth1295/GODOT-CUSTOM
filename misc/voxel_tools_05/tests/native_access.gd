@@ -36,7 +36,7 @@ func run() -> void:
 	t.generator=gen; t.stream=store; t.mesher=VoxelMesherTransvoxel.new()
 	t.lod_count=3; t.lod_distance=32; t.view_distance=96
 	t.cache_generated_blocks=false
-	t.voxel_bounds=AABB(-2048,-128,-2048,4096,256,4096)
+	t.voxel_bounds=AABB(Vector3(-2048,-128,-2048),Vector3(4096,256,4096))
 	t.scale=Vector3.ONE*0.5; t.position=Vector3(10,2,30)
 	t.volume_invalidated.connect(on_invalidated)
 	root.add_child(t)
@@ -48,13 +48,13 @@ func run() -> void:
 	var before:PackedFloat32Array = first["sdf_metres"]
 	var orig_ids:PackedInt32Array=first["material_ids"]
 	check("native classes registered",ClassDB.class_exists("VoxelStreamSQLite") and ClassDB.class_exists("VoxelGeneratorNTBase"))
-	check("before shape",before.size()==27 and orig_ids.size()==27 and is_equal_approx(float(first["spacing_metres"]),.5))
+	check("before shape",before.size()==27 and orig_ids.size()==27 and is_equal_approx(float(first["spacing_metres"]),0.5))
 	var sdf:=PackedFloat32Array()
 	var ids:=PackedInt32Array()
 	for z in 3:
 		for x in 3:
 			for y in 3:
-				sdf.append(float(y-1)*.4+float(z-x)*.02)
+				sdf.append(float(y-1)*0.4+float(z-x)*0.02)
 				ids.append(17+z*9+x*3+y)
 	if mode=="write":
 		var bad:=ids.duplicate();bad[26]=-1
@@ -71,7 +71,7 @@ func run() -> void:
 	check("all 27 ids across X/Z and Y block seams",got["material_ids"]==ids)
 	var maxerr:float=0
 	for i in 27:maxerr=maxf(maxerr,absf(float(got["sdf_metres"][i])-sdf[i]))
-	check("sdf in metres, independent from material",maxerr < .003)
+	check("sdf in metres, independent from material",maxerr < 0.003)
 	var cell:=ORIGIN+Vector3i(2,1,1)
 	var sample:=t.sample_world_material(t.to_global(Vector3(cell)))
 	check("world conversion ZXY",sample["ok"] and int(sample["material_id"])==ids[16])

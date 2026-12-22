@@ -1,6 +1,7 @@
 #ifdef ZN_GODOT
 // Module specific
 #include "register_types.h"
+#include "generators/voxel_generator_nt_base.h"
 #endif
 
 #include "constants/voxel_string_names.h"
@@ -300,6 +301,9 @@ void initialize_voxel_module(ModuleInitializationLevel p_level) {
 
 		// Generators
 		ClassDB::register_abstract_class<VoxelGenerator>();
+#if defined(ZN_GODOT) && defined(MODULE_NATIVE_TERRAIN_ENABLED)
+		ClassDB::register_class<VoxelGeneratorNTBase>();
+#endif
 		ClassDB::register_class<VoxelGeneratorGraph>();
 		ClassDB::register_class<VoxelGeneratorScript>();
 		ClassDB::register_class<VoxelGeneratorMultipassCB>();

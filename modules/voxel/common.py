@@ -74,6 +74,7 @@ def get_sources(env, is_editor_build):
         "generators/generate_block_task.cpp",
         "generators/voxel_generator_script.cpp",
         "generators/voxel_generator.cpp",
+        "generators/voxel_generator_nt_base.cpp",
 
         "generators/graph/*.cpp",
         "generators/multipass/*.cpp",

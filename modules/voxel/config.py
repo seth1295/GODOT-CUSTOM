@@ -47,6 +47,7 @@ def get_doc_classes():
         "VoxelGenerator",
         "VoxelGeneratorFlat",
         "VoxelGeneratorGraph",
+        "VoxelGeneratorNTBase",
         "VoxelGeneratorHeightmap",
         "VoxelGeneratorImage",
         "VoxelGeneratorMultipassCB",

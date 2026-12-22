@@ -23,6 +23,7 @@ func wait_spawn() -> bool:
 		if player.armed and player.is_on_floor(): return true
 	return false
 func run(w,_kind):
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(root_dir))
 	world=w
 	ground=w.ground
 	player=w.player

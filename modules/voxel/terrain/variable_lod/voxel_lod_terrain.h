@@ -35,6 +35,13 @@ class VoxelInstancer;
 class VoxelLodTerrain : public VoxelNode {
 	GDCLASS(VoxelLodTerrain, VoxelNode)
 public:
+#ifdef ZN_GODOT
+	Dictionary read_material_patch(Vector3i origin, Vector3i size) const;
+	Dictionary sample_world_material(Vector3 world_position) const;
+	Error commit_material_patch(Vector3i origin, Vector3i size, const PackedFloat32Array &sdf_metres, const PackedInt32Array &material_ids);
+	static void bind_world_access();
+	void world_patch_invalidated(Vector3i origin, Vector3i size);
+#endif
 	VoxelLodTerrain();
 	~VoxelLodTerrain();
 

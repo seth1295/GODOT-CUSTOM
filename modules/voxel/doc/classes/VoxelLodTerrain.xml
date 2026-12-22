@@ -232,6 +232,9 @@
 				Converts a voxel position into a mesh block position for a specific LOD index.
 			</description>
 		</method>
+		<method name="read_material_patch" qualifiers="const"><return type="Dictionary" /><param index="0" name="origin" type="Vector3i" /><param index="1" name="size" type="Vector3i" /><description>Read an LOD0 half-open lattice box, returning SDF in metres and stable material IDs under the same region read lock. Dictionaries contain ok and error; unloaded data returns ERR_BUSY, not air.</description></method>
+		<method name="commit_material_patch"><return type="int" enum="Error" /><param index="0" name="origin" type="Vector3i" /><param index="1" name="size" type="Vector3i" /><param index="2" name="sdf_metres" type="PackedFloat32Array" /><param index="3" name="material_ids" type="PackedInt32Array" /><description>Validate and publish a bounded resident region as one SDF and TYPE patch. Array index is (z*size.x+x)*size.y+y. Other channels and metadata are unchanged; saving is separate.</description></method>
+		<method name="sample_world_material" qualifiers="const"><return type="Dictionary" /><param index="0" name="world_position" type="Vector3" /><description>Query the nearest authoritative LOD0 sample by world position. Returns occupancy, SDF in metres and geological material ID on success.</description></method>
 	</methods>
 	<members>
 		<member name="cache_generated_blocks" type="bool" setter="set_cache_generated_blocks" getter="get_cache_generated_blocks" default="false" is_experimental="true" experimental="">
@@ -354,6 +357,7 @@
 			Note, because this volume uses chunks with LOD, these bounds will snap to the closest chunk boundary.
 		</member>
 	</members>
+	<signals><signal name="volume_invalidated"><param index="0" name="world_bounds" type="AABB" /><param index="1" name="voxel_origin" type="Vector3i" /><param index="2" name="voxel_size" type="Vector3i" /><description>Deferred to the scene thread after an edit or modifier invalidation. Describes changed voxel data, not completed collision or remesh work.</description></signal></signals>
 	<constants>
 		<constant name="PROCESS_CALLBACK_IDLE" value="0" enum="ProcessCallback">
 			The node will use [code]_process[/code] for the part of its logic running on the main thread.
