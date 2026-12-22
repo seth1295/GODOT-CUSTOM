@@ -1,5 +1,4 @@
 extends SceneTree
-const Weather = AtmosphereWeather
 const Island = preload("res://Island.gd")
 var passed: int=0
 var failed: int=0
@@ -11,8 +10,8 @@ func check(ok: bool,title: String) -> void:
 		failed+=1
 		printerr("FAIL ",title)
 func _initialize() -> void:
-	var a=Weather.new()
-	var b=Weather.new()
+	var a=AtmosphereWeather.new()
+	var b=AtmosphereWeather.new()
 	a.terrain=Island.height
 	b.terrain=Island.height
 	a.coast_provider=Island.coast
