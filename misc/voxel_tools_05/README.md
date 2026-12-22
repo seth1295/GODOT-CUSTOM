@@ -43,3 +43,7 @@ The matrix defines what is tested, **not** a claim that every test has passed. S
 
 
 Local compatibility patch: CPU detail normal tiles store RGBA8 with opaque alpha to match both the native atlas and the GPU tile layout; octahedral tiles retain RG8. The upstream GPU/CPU comparison is retained, including its original numerical tolerance, and additionally checks the CPU byte layout. Historical save formats and resolution profiles are unchanged.
+
+## Verified Windows delivery
+
+See [VALIDATION.md](VALIDATION.md) for the measured results, exact handover location and limitations. [review/windows-native.json](review/windows-native.json) records the checks, precision bounds, executable dependencies, sizes and SHA-256 digests. Run run_acceptance.py with each of --phase editor, --phase export, --phase benchmark, supplying the --editor executable, --template debug executable, --archive Island09 directory and --out evidence/runtime. Reproducing the delivered legacy test needs its original historical QA fixture. Run package_review.py --help for packaging after validation.

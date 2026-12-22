@@ -29,7 +29,8 @@ def run(label, cmd, markers=(),limit=180):
    "test_voxel_graph_issue471":"ERROR: The graph requires at least one input node matching 'test_input' (InputX). Add the missing node or remove the input in I/O settings.",
    "test_voxel_graph_empty_image":"ERROR: No compiled graph available",
    "test_fast_noise_2_empty_encoded_node_tree":"ERROR: Encoded node tree is empty.",
-   "test_voxel_mesh_sdf_issue463":'ERROR: Condition "!zylann::godot::try_get(d, \\"res\\", res)" is true.',
+   "test_voxel_mesh_sdf_issue463":'ERROR: Condition "!zylann::godot::try_get(d, "res", res)" is true.',
+   "test_voxel_stream_sqlite_transaction_recovery":"ERROR: cannot start a transaction within a transaction",
   }
   active=''; seen=set(); unexpected=[]; rec['expected_diagnostics']=[]
   for line in txt.splitlines():
