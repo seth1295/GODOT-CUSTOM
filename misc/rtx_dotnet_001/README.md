@@ -169,3 +169,21 @@ has also passed; full editor linking, bindings and managed restore remain unveri
   runtime tests, live material-physics and all inherited module regression
   tests, managed demo/export, screenshots/video and matched benchmarks.
   D3D12 and Aftermath are disabled in the current Windows Vulkan configuration.
+
+## Checkpoint 03 - QA preparation
+
+The full Windows x64 integrated .NET editor build is executing in the detached
+port worktree at f840fdcbcd26adf2de03112e31bada2908b12de8. Its full build log
+is in that worktree at .rtx-build/logs/editor.log. A linked editor is not yet
+available. The official pinned Streamline 2.10.0 archive was downloaded,
+checksummed and reviewed for license/notice inventory. It remains local;
+no proprietary DLLs are committed or executed. Operator acknowledgement of
+the SDK terms is required before staging. No redistribution clearance claimed.
+
+QA fixtures and reproducible test runners are under misc/rtx_dotnet_001/qa;
+see its README for the exact commands, measured counter definitions, and
+limitations. Three Python command plans (render, managed, runtime staging)
+and the pinned runtime archive contents were validated. No runtime render,
+GDScript/C# execution, exporter, regression or visual test is claimed from
+these plans. The detached baseline at c41a7292 is reserved for a subsequent
+identically configured build and is not used while integrated compilation runs.
