@@ -13,7 +13,7 @@ RTX binary, C# runtime validation, export or rendering performance is claimed.
 - NVIDIA commits dated 2026-11-02:
   - 86615303daef76ee05351149e230aa22b2583605: infrastructure and miscellaneous; not imported.
   - 9b854bebc2d267fa0f8f252dee1b9719ee425f48: dependencies; imported with additive notices.
-  - 49a825dc52c0f1892ff5ce5cdbbe7572c638d41a: renderer; not yet integrated.
+  - 49a825dc52c0f1892ff5ce5cdbbe7572c638d41a: renderer; source port reconciled and compiled in targeted probes, see checkpoint 02.
 - Git merge-base returns exit 1: there is no shared reachable commit ancestry.
   Do not merge with --allow-unrelated-histories or replace the renderer wholesale.
 
@@ -23,11 +23,9 @@ Canonical D:\GROK\NativeWorldEngine is read-only for this assignment.
 Independent clone D:\GROK\RTX-DotNet-Assignment001, branch
 integration/nvidia-rtx-dotnet. The NVIDIA remote was fetched only in this clone.
 An experimental detached worktree D:\GROK\RTX-DotNet-Assignment001-port
-holds the unresolved three-way source port; do not compile, push, or merge it
-until reconciled. It applied 264 files cleanly and left 30 files unmerged.
-See renderer-conflicts.txt. COPYRIGHT.txt was already adapted on the dependency
-commit; two moved test/editor files were excluded from the candidate and must
-be located and ported in their current equivalents.
+was used to reconcile the three-way source port. Initially 264 files applied
+cleanly and 30 were unmerged (historical renderer-conflicts.txt). All conflicts
+and two moved test/editor paths have now been resolved; see checkpoint 02.
 
 The baseline is 4.8 stable, requires .NET 10 and already contains RD ray-tracing
 primitives. NVIDIA's fork is 4.8 dev and its Mono global.json specifies .NET 8.
@@ -44,8 +42,9 @@ origin/feature/material-physics-export-validation at 5a1b144b10 contains 12
 module files and tested managed export work, but is not an ancestor of baseline
 main. That branch lacks the subsequently merged native voxel/atmosphere modules.
 Importing its entire tree or reverting to it would remove accepted modules.
-A separate targeted port and verification of its integration with the current
-voxel API are required. No existing baseline module was removed.
+The five original material-physics commits were cherry-picked with provenance.
+A native voxel adapter now compiles; live terrain verification remains required.
+No existing baseline module was removed.
 
 ### Dependency and licensing record
 
@@ -79,7 +78,7 @@ Run from the independent source root (not canonical):
 python misc/rtx_dotnet_001/build_windows.py --dry-run
 python misc/rtx_dotnet_001/build_windows.py --scons-preflight
 python misc/rtx_dotnet_001/build_windows.py --stage all
-# Only once the renderer is integrated:
+# Integrated source build with optional Streamline:
 python misc/rtx_dotnet_001/build_windows.py --stage all --streamline
 ```
 
@@ -92,8 +91,8 @@ project-local NuGet.Config mapping Godot.* packages to that local feed and other
 dependencies to nuget.org. Verify restored package versions and generated
 native classes before testing. Use identical version-status options at each
 stage. All commands, exits and logs are recorded under .rtx-build/logs.
-The build script has only passed a command-plan and SCons dry-run test; actual
-compilation, bindings and managed restore remain unverified.
+The driver command plan and SCons dry-run passed. Targeted native compilation
+has also passed; full editor linking, bindings and managed restore remain unverified.
 
 ## Verification gates before final acceptance
 
@@ -120,7 +119,7 @@ compilation, bindings and managed restore remain unverified.
 8. Keep the PR draft until all required tests and review artifacts exist.
    Do not merge or start gameplay work.
 
-## Measured results at this checkpoint
+## Historical checkpoint 01 results
 
 - Dependency applicability check excluding the adapted README: exit 0.
 - Original renderer patch applicability and three-way checks: exit 1.
@@ -133,3 +132,40 @@ compilation, bindings and managed restore remain unverified.
 - Full build, runtime tests, C# bindings/export, native regression tests,
   visual QA and performance benchmarks: NOT RUN. Prior 05/09 and material
   physics measurements are historical, not new acceptance evidence.
+
+
+## Checkpoint 02 - source reconciliation and compilation
+
+- Renderer port source commit: 9df6e29ee1c30c4f5afc669d093274d526c088db
+  (cherry-picked onto the delivery branch). NVIDIA donor 49a825dc; original
+  author L Sikkes. All 30 unmerged paths resolved; moved editor and visual
+  shader tests adapted. Git whitespace check passed.
+- Retained stable feature enum values, texture streaming, contact shadows,
+  multiview, shader graph interfaces, Minamo water passes and conventional
+  renderer fallback. Appended RTX flags rather than replacing stable ones.
+- RTX-enabled .NET SCons dry-run passed. Actual targeted probes produced
+  Vulkan driver, path tracing renderer and visual shader objects; the first
+  RenderingDevice compile failed on enum declaration order. After correction,
+  RenderingDevice, Forward+, engine startup and shader specialization sources
+  compiled successfully. These are object-level results, not an editor link.
+- Material physics restored from five original commits (through 5a1b144b10).
+  Standalone original mechanics suite: 48 passed, zero failed; forced journal
+  interruption and recovery passed. Native adapter and registration objects
+  compiled. Historical material-physics export claims are not revalidated here.
+- Native material physics callers must pass VoxelLodTerrain to lease, commit
+  and replay. The adapter uses checked read_material_patch and
+  commit_material_patch, TYPE IDs and metre SDF, converting to/from voxel units
+  in the solver. It stages bounded ZXY reads, checks origin/spacing/alignment,
+  and retains pending journal state if a patch commit fails. Multi-patch writes
+  are not globally atomic; the owner must serialize terrain edits and replay
+  pending journal operations. Legacy VoxelTool callers retain the INDICES
+  path. Use a new world signature for native data; do not mix old databases.
+  The lab now uses TYPE and a fresh native signature. Do not execute historical
+  lab staging scripts that copy the old GDExtension into a project.
+- Evidence is stored under the delivery workspace .rtx-build/logs and
+  .rtx-build/material-core. Checkpoint ZIP is not final QA.
+- Remaining gates: full editor and template build/link, managed assemblies,
+  official Streamline runtime and license checks, RTX on/off and fallback
+  runtime tests, live material-physics and all inherited module regression
+  tests, managed demo/export, screenshots/video and matched benchmarks.
+  D3D12 and Aftermath are disabled in the current Windows Vulkan configuration.

@@ -16,6 +16,46 @@ bool read_images(std::istream&in,Images&out){size_t n=0;if(!(in>>n)||n>16000000)
 int bucket(int v){int d=v/8;return v<0&&v%8?d-1:d;}
 bool region(Vector3i o,Vector3i n){return n.x>0&&n.y>0&&n.z>0&&n.x<=256&&n.y<=256&&n.z<=256&&int64_t(n.x)*n.y*n.z<=1048576&&std::abs(int64_t(o.x))<2147483000&&std::abs(int64_t(o.y))<2147483000&&std::abs(int64_t(o.z))<2147483000;}
 Ref<RefCounted> buffer(Vector3i n){Object*ob=ClassDB::instantiate("VoxelBuffer");Ref<RefCounted>b(Object::cast_to<RefCounted>(ob));if(b.is_valid())b->call("create",n.x,n.y,n.z);return b;}
+// The accepted native voxel module owns the SDF + TYPE channel pair.
+// The legacy VoxelTool adapter remains available for the original lab callers.
+bool native_terrain(Object *terrain) {
+ return terrain && terrain->has_method("read_material_patch") && terrain->has_method("commit_material_patch");
+}
+bool native_transform_matches(Object *terrain, double spacing, Vector3 origin) {
+ const Variant value=terrain->call("get_global_transform");
+ if(value.get_type()!=Variant::TRANSFORM3D)return false;
+ const Transform3D tr=value;
+ if(!tr.origin.is_equal_approx(origin))return false;
+ for(int a=0;a<3;++a){
+  Vector3 axis;axis[a]=spacing;
+  if(!tr.basis.get_column(a).is_equal_approx(axis))return false;
+ }
+ return true;
+}
+struct NativePatch {
+ Vector3i origin,size;
+ PackedFloat32Array sdf;
+ PackedInt32Array ids;
+};
+bool read_native_patch(Object *terrain,Vector3i o,Vector3i n,double spacing,NativePatch &out) {
+ const Variant result=terrain->call("read_material_patch",o,n);
+ if(result.get_type()!=Variant::DICTIONARY)return false;
+ const Dictionary d=result;
+ if(!bool(d.get("ok",false))||int(d.get("error",FAILED))!=OK)return false;
+ if(!Math::is_equal_approx(double(d.get("spacing_metres",0.)),spacing))return false;
+ if(Vector3i(d.get("origin",Vector3i()))!=o||Vector3i(d.get("size",Vector3i()))!=n)return false;
+ if(d.get("sdf_metres",Variant()).get_type()!=Variant::PACKED_FLOAT32_ARRAY||d.get("material_ids",Variant()).get_type()!=Variant::PACKED_INT32_ARRAY)return false;
+ out.origin=o;out.size=n;out.sdf=d["sdf_metres"];out.ids=d["material_ids"];
+ const int count=n.x*n.y*n.z;
+ if(out.sdf.size()!=count||out.ids.size()!=count)return false;
+ for(int i=0;i<count;++i)if(!std::isfinite(out.sdf[i])||out.ids[i]<0||out.ids[i]>255)return false;
+ return true;
+}
+bool commit_native_patch(Object *terrain,const NativePatch &patch) {
+ const Variant result=terrain->call("commit_material_patch",patch.origin,patch.size,patch.sdf,patch.ids);
+ return result.get_type()==Variant::INT&&int(result)==OK;
+}
+int patch_index(Vector3i p,Vector3i size){return (p.z*size.x+p.x)*size.y+p.y;}
 std::string utf(const String&s){auto u=s.utf8();return std::string(u.get_data(),u.length());}
 }
 void MaterialPhysicsWorld::_bind_methods(){
@@ -57,12 +97,35 @@ bool MaterialPhysicsWorld::configure_material(const Dictionary&v){
  m.d10_mm=v.get("d10_mm",.03);m.d50_mm=v.get("d50_mm",.2);m.d90_mm=v.get("d90_mm",2.);return domain.add_profile(m);
 }
 bool MaterialPhysicsWorld::lease_voxels(Object*tool,Vector3i o,Vector3i n,const Callable& material){
- if(world_key.empty()||!tool||!region(o,n)||!bool(tool->call("is_area_editable",AABB(Vector3(o),Vector3(n)))))return false;
- Ref<RefCounted>b=buffer(n);if(b.is_null())return false;tool->call("copy",o,b,(1<<sdf_channel)|(1<<id_channel),false);
+ if(world_key.empty()||!tool||!region(o,n))return false;
  struct Initial{mpl::P p;double fill;int id;};std::vector<Initial> inputs;inputs.reserve(size_t(n.x)*n.y*n.z);
- for(int z=0;z<n.z;z++)for(int x=0;x<n.x;x++)for(int y=0;y<n.y;y++){
- auto p=o+Vector3i(x,y,z);double sdf=b->call("get_voxel_f",x,y,z,sdf_channel);if(!std::isfinite(sdf))return false;
- double f=std::clamp(.5-sdf,0.,1.);int id=int(b->call("get_voxel",x,y,z,id_channel));if(f>0&&!id&&material.is_valid())id=int(material.call(world_origin+Vector3(p)*spacing));inputs.push_back({cv(p),f,id});}
+ auto append=[&](Vector3i p,double sdf,int id){
+  if(!std::isfinite(sdf))return false;
+  double f=std::clamp(.5-sdf,0.,1.);
+  if(f>0&&!id&&material.is_valid())id=int(material.call(world_origin+Vector3(p)*spacing));
+  inputs.push_back({cv(p),f,id});return true;
+ };
+ if(native_terrain(tool)){
+  if(!native_transform_matches(tool,spacing,world_origin))return false;
+  // Native patch bounds are 64 samples per axis. Stage all reads before
+  // changing the physical ownership ledger; unavailable blocks are not air.
+  constexpr int tile=64;
+  for(int z=0;z<n.z;z+=tile)for(int x=0;x<n.x;x+=tile)for(int y=0;y<n.y;y+=tile){
+   const Vector3i offset(x,y,z),sz(std::min(tile,n.x-x),std::min(tile,n.y-y),std::min(tile,n.z-z));
+   NativePatch patch;
+   if(!read_native_patch(tool,o+offset,sz,spacing,patch))return false;
+   for(int pz=0;pz<sz.z;++pz)for(int px=0;px<sz.x;++px)for(int py=0;py<sz.y;++py){
+    const Vector3i q(px,py,pz);const int i=patch_index(q,sz);
+    if(!append(patch.origin+q,double(patch.sdf[i])/spacing,patch.ids[i]))return false;
+   }
+  }
+ }else{
+  if(!bool(tool->call("is_area_editable",AABB(Vector3(o),Vector3(n)))))return false;
+  Ref<RefCounted>b=buffer(n);if(b.is_null())return false;tool->call("copy",o,b,(1<<sdf_channel)|(1<<id_channel),false);
+  for(int z=0;z<n.z;z++)for(int x=0;x<n.x;x++)for(int y=0;y<n.y;y++){
+   if(!append(o+Vector3i(x,y,z),double(b->call("get_voxel_f",x,y,z,sdf_channel)),int(b->call("get_voxel",x,y,z,id_channel))))return false;
+  }
+ }
  std::lock_guard<std::mutex>g(gate);if(world_key.empty()||replay_pending||!restore_pages(o,n))return false;
  if(replay_pending){if(!project(tool,after))return false;replay_pending=false;domain.dirty.clear();}
  for(auto&e:inputs)if(!domain.known(e.p)&&e.fill>0&&!domain.profiles.count(e.id))return false;
@@ -81,6 +144,26 @@ bool MaterialPhysicsWorld::persist(){if(!domain.mass_ok())return false;std::ostr
  if(!journal.put(world_key,revision,domain.save(),p.str()))return false;revision++;return true;}
 bool MaterialPhysicsWorld::project(Object*tool,const std::map<mpl::P,std::pair<double,int>>&changes){
  if(!tool)return false;std::map<mpl::P,std::vector<mpl::P>> tiles;for(auto&e:changes) tiles[{bucket(e.first.x),bucket(e.first.y),bucket(e.first.z)}].push_back(e.first);
+ if(native_terrain(tool)){
+  if(!native_transform_matches(tool,spacing,world_origin))return false;
+  std::vector<NativePatch> patches;patches.reserve(tiles.size());
+  for(const auto &t:tiles){
+   Vector3i lo=gv(t.second[0]),hi=lo;
+   for(auto p:t.second){lo=lo.min(gv(p));hi=hi.max(gv(p));}
+   NativePatch patch;
+   if(!read_native_patch(tool,lo,hi-lo+Vector3i(1,1,1),spacing,patch))return false;
+   for(auto p:t.second){
+    const int i=patch_index(gv(p)-lo,patch.size);const auto v=changes.at(p);
+    patch.sdf.set(i,float(v.first*spacing));patch.ids.set(i,v.second);
+   }
+   patches.push_back(std::move(patch));
+  }
+  // Each native patch is checked and committed under the voxel store lock.
+  // Multi-patch publication is not atomic: keep the journal pending if a
+  // later patch fails. Absolute afterimages make replay idempotent.
+  for(const auto &patch:patches)if(!commit_native_patch(tool,patch))return false;
+  return true;
+ }
  struct Block{Vector3i o,n;Ref<RefCounted>b;};std::vector<Block> blocks;int mask=(1<<sdf_channel)|(1<<id_channel);
  for(auto&t:tiles){Vector3i lo=gv(t.second[0]),hi=lo;for(auto p:t.second){lo=lo.min(gv(p));hi=hi.max(gv(p));}auto n=hi-lo+Vector3i(1,1,1);
  if(!bool(tool->call("is_area_editable",AABB(Vector3(lo),Vector3(n)))))return false;auto b=buffer(n);if(b.is_null())return false;tool->call("copy",lo,b,mask,false);

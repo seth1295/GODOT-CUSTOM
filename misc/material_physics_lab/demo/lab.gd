@@ -50,7 +50,7 @@ func _ready()->void:
 		var x:=src_origin.x+roundf((2802.-src_origin.x)/8.)*8.
 		var z:=src_origin.z+roundf((8320.-src_origin.z)/8.)*8.
 		site=Vector3(x,store.sample_height(x,z,0),z)
-	var sig:="island09" if island else "stations"
+	var sig:="island09-native-type-v1" if island else "stations-native-type-v1"
 	sig+="_"+str(args.get("profile","play")).validate_filename()
 	world=ClassDB.instantiate("MaterialPhysicsWorld")
 	if not world or not world.open_world("user://"+sig+".material.sqlite",sig,.5,src_origin):abort_run("Native MaterialPhysics open failed");return
@@ -74,7 +74,7 @@ func _ready()->void:
 			var theta:=.3/(1.+1.2*star)+.055*(1.-exp(-.02*star))
 			v.erosion_pa=theta*1650.*9.80665*d_m
 		if not world.configure_material(v):abort_run("Invalid catalogue row "+str(id));return
-	var fmt:=VoxelFormat.new();fmt.indices_depth=VoxelBuffer.DEPTH_8_BIT;fmt.sdf_depth=VoxelBuffer.DEPTH_32_BIT;terrain.format=fmt
+	var fmt:=VoxelFormat.new();fmt.type_depth=VoxelBuffer.DEPTH_8_BIT;fmt.sdf_depth=VoxelBuffer.DEPTH_32_BIT;terrain.format=fmt
 	stream.database_path="user://"+sig+".voxels.sqlite";stream.save_generator_output=false;stream.set_key_cache_enabled(true)
 	terrain.position=src_origin;terrain.scale=Vector3.ONE*.5;terrain.stream=stream;terrain.generator=gen;terrain.mesher=VoxelMesherTransvoxel.new()
 	terrain.lod_count=5;terrain.lod_distance=24.;terrain.mesh_block_size=16;terrain.view_distance=160;terrain.generate_collisions=true;terrain.collision_lod_count=2;terrain.collision_update_delay=0;terrain.threaded_update_enabled=true
@@ -101,8 +101,8 @@ func geological_id(p:Vector3)->int:
 	return gen.fixture_material(p.x,p.y,gen.bench_height(p.x,p.z))
 func ready_lease()->bool:
 	if not tool.is_area_editable(AABB(Vector3(area_min),Vector3(ext))):return false
-	if world.get_diagnostics().replay_pending and not world.replay_voxels(tool):return false
-	if not world.lease_voxels(tool,area_min,ext,geological_id):return false
+	if world.get_diagnostics().replay_pending and not world.replay_voxels(terrain):return false
+	if not world.lease_voxels(terrain,area_min,ext,geological_id):return false
 	if not $ManagedCheck.call("CheckLease",world,area_min+Vector3i(12,7,8)):
 		abort_run("Typed C# real voxel lease check failed");return false
 	leased=true;last_operation="Ready";return true
@@ -149,7 +149,7 @@ func _unhandled_input(e:InputEvent)->void:
 		if e.keycode==KEY_V:mode=(mode+1)%6
 		if e.keycode==KEY_BRACKETRIGHT:brush_mat={11:14,14:15,15:3,3:11}.get(brush_mat,11)
 		if e.keycode==KEY_TAB and not island:
-			if current_dirty and not world.commit_voxels(tool):return
+			if current_dirty and not world.commit_voxels(terrain):return
 			current_dirty=false;goto_station(station+1)
 func _physics_process(dt:float)->void:
 	if not initialized or qa_running:return
@@ -168,7 +168,7 @@ func _process(dt:float)->void:
 	accumulator=0
 	var d:Dictionary=world.get_diagnostics()
 	if current_dirty or int(d.active_cells)>0 or int(d.moving_parcels)>0:
-		world.step(1400);current_dirty=not world.commit_voxels(tool)
+		world.step(1400);current_dirty=not world.commit_voxels(terrain)
 	d=world.get_diagnostics()
 	var h:=target_hit();var sample:Dictionary={}
 	marker.visible=false
@@ -177,11 +177,11 @@ func _process(dt:float)->void:
 		if not sample.is_empty() and mode:
 			var v:float=[0.,float(sample.material_id)/39.,float(sample.saturation),float(sample.density_kg_m3)/3000.,float(sample.shear_strength_at_self_weight_pa)/50000.,float(bool(sample.active))][mode]
 			marker.position=h.position+h.normal*.08;marker_material.albedo_color=Color.from_hsv(fposmod(.66-.66*clampf(v,0.,1.),1.),.9,.95);marker.visible=true
-	hud.text="%s | %s | %s\nWASD • F2 walk/fly • click dig / right deposit • M+click wet / C+click compact • ] material • Tab next station • F5 save • V inspect\n%s | deposit ID %d | layer %s\n%s\n%s"%[("Actual Island 09" if island else LABELS[station]),("Fly" if ghost else "Walk"),last_operation,last_operation,brush_mat,["none","identity","moisture","density","strength","active"][mode],str(d),str(sample)]
+	hud.text="%s | %s | %s\nWASD â€¢ F2 walk/fly â€¢ click dig / right deposit â€¢ M+click wet / C+click compact â€¢ ] material â€¢ Tab next station â€¢ F5 save â€¢ V inspect\n%s | deposit ID %d | layer %s\n%s\n%s"%[("Actual Island 09" if island else LABELS[station]),("Fly" if ghost else "Walk"),last_operation,last_operation,brush_mat,["none","identity","moisture","density","strength","active"][mode],str(d),str(sample)]
 func save_game()->bool:
 	if saving or not leased:return false
 	saving=true
-	if not world.commit_voxels(tool):saving=false;return false
+	if not world.commit_voxels(terrain):saving=false;return false
 	var tracker=terrain.save_modified_blocks()
 	while not tracker.is_complete() and not tracker.is_aborted():await get_tree().process_frame
 	if tracker.is_complete():stream.flush()
@@ -208,8 +208,8 @@ func prove_real_boundary_transfer(mid:Vector3i)->bool:
 	world.step(1)
 	var deposited:Dictionary=world.get_cell_state(dst)
 	if int(deposited.constituents_mg.get(material,0))!=transported or int(deposited.material_id)!=material:return false
-	if not world.commit_voxels(tool):return false
-	tool.channel=VoxelBuffer.CHANNEL_INDICES
+	if not world.commit_voxels(terrain):return false
+	tool.channel=VoxelBuffer.CHANNEL_TYPE
 	var voxel_id:=int(tool.get_voxel(dst))
 	tool.channel=VoxelBuffer.CHANNEL_SDF
 	if voxel_id!=material or float(tool.get_voxel_f(dst))>=0.0 or float(tool.get_voxel_f(src))<=0.0:return false
@@ -244,7 +244,7 @@ func run_qa()->void:
 	var collision_start_us:=Time.get_ticks_usec()
 	if changed<=0:abort_run("No live geological samples excavated");return
 	world.step(12000)
-	if not world.commit_voxels(tool):abort_run("Physical database/voxel commit failed");return
+	if not world.commit_voxels(terrain):abort_run("Physical database/voxel commit failed");return
 	h={}
 	while h.is_empty() or float(h.position.y)>before_y-.3:
 		h=get_world_3d().direct_space_state.intersect_ray(ray)
@@ -259,7 +259,7 @@ func run_qa()->void:
 		if world.unload_region(area_min,ext):frozen=true;break
 		# Do not propose new movement during an eviction drain. Leave non-boundary parcels active.
 		var drained:int=world.finish_boundary_transfers(area_min,ext,2048)
-		if drained<1 or not world.commit_voxels(tool):abort_run("Cross-page transfer could not safely checkpoint");return
+		if drained<1 or not world.commit_voxels(terrain):abort_run("Cross-page transfer could not safely checkpoint");return
 	if not frozen:abort_run("Could not surrender active lease to cold pages");return
 	var cold:Dictionary=world.get_diagnostics()
 	if int(cold.leased_cells)!=0 or int(cold.cold_pages)==0 or not bool(cold.conserved):abort_run("Cold page retained a duplicate resident owner");return
@@ -361,7 +361,7 @@ func review_station()->void:
 		var t:=Time.get_ticks_usec()
 		world.step(700)
 		var phys:=Time.get_ticks_usec()-t;t=Time.get_ticks_usec()
-		if not world.commit_voxels(tool):abort_run("Review voxel commit failed");return
+		if not world.commit_voxels(terrain):abort_run("Review voxel commit failed");return
 		var commit_us:=Time.get_ticks_usec()-t
 		var d:Dictionary=world.get_diagnostics()
 		peak_moving=maxi(peak_moving,int(d.moving_mg))

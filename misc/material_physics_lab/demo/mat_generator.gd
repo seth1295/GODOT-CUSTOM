@@ -4,7 +4,7 @@ var provider: RefCounted
 var offset:=Vector2.ZERO
 var spacing:=0.5
 func _get_used_channels_mask()->int:
-	return (1<<VoxelBuffer.CHANNEL_SDF)|(1<<VoxelBuffer.CHANNEL_INDICES)
+	return (1<<VoxelBuffer.CHANNEL_SDF)|(1<<VoxelBuffer.CHANNEL_TYPE)
 func bench_height(x:float,z:float)->float:
 	var distance:=maxf(absf(z)-3.5,0.)
 	var station:=posmod(roundi(x/16.),10)
@@ -42,9 +42,9 @@ func _generate_block(b:VoxelBuffer,o:Vector3i,lod:int)->void:
 	var y1:=float(o.y+(s.y-1)*stride)*spacing
 	var band:=4.*float(stride)*spacing
 	if y0>high+band:
-		b.fill_f(100.,VoxelBuffer.CHANNEL_SDF);b.fill(0,VoxelBuffer.CHANNEL_INDICES);return
+		b.fill_f(100.,VoxelBuffer.CHANNEL_SDF);b.fill(0,VoxelBuffer.CHANNEL_TYPE);return
 	if y1<low-band and ((provider and y1<low-3.) or (not provider and y1<-.9)):
-		b.fill_f(-100.,VoxelBuffer.CHANNEL_SDF);b.fill(21,VoxelBuffer.CHANNEL_INDICES);return
+		b.fill_f(-100.,VoxelBuffer.CHANNEL_SDF);b.fill(21,VoxelBuffer.CHANNEL_TYPE);return
 	for z in s.z:
 		for x in s.x:
 			var wx:float=offset.x+(o.x+x*stride)*spacing
@@ -57,5 +57,5 @@ func _generate_block(b:VoxelBuffer,o:Vector3i,lod:int)->void:
 				if d<=0.:
 					id=(11 if h-wy<1.3 else (6 if h-wy<3.0 else 21)) if provider else fixture_material(wx,wy,h)
 				b.set_voxel_f(d/spacing,x,y,z,VoxelBuffer.CHANNEL_SDF)
-				b.set_voxel(id,x,y,z,VoxelBuffer.CHANNEL_INDICES)
+				b.set_voxel(id,x,y,z,VoxelBuffer.CHANNEL_TYPE)
 	b.compress_uniform_channels()
