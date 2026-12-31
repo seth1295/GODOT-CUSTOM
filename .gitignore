@@ -396,3 +396,6 @@ $RECYCLE.BIN/
 *.msp
 *.lnk
 *.generated.props
+
+# Assignment 001 local build evidence and isolated .NET cache
+/.rtx-build/
