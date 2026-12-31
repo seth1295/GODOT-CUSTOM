@@ -30,6 +30,8 @@
 
 #include "importer_mesh.h"
 
+#include "scene/resources/material.h"
+
 #include "core/io/marshalls.h"
 #include "core/math/random_pcg.h"
 #include "core/object/class_db.h"
@@ -1320,6 +1322,13 @@ static const uint32_t custom_shift[RSE::ARRAY_CUSTOM_COUNT] = { Mesh::ARRAY_FORM
 Error ImporterMesh::lightmap_unwrap_cached(const Transform3D &p_base_transform, float p_texel_size, const Vector<uint8_t> &p_src_cache, Vector<uint8_t> &r_dst_cache) {
 	ERR_FAIL_NULL_V(array_mesh_lightmap_unwrap_callback, ERR_UNCONFIGURED);
 	ERR_FAIL_COND_V_MSG(blend_shapes.size() != 0, ERR_UNAVAILABLE, "Can't unwrap mesh with blend shapes.");
+
+	for (int i = 0; i < get_surface_count(); i++) {
+		const Ref<BaseMaterial3D> mat = get_surface_material(i);
+		const Array arrays = get_surface_arrays(i);
+		const PackedVector2Array uv2 = arrays[Mesh::ARRAY_TEX_UV2];
+		ERR_FAIL_COND_V_MSG(mat.is_valid() && mat->uses_material_uv2() && !uv2.is_empty(), ERR_UNAVAILABLE, "Lightmap unwrap would overwrite authored secondary material UVs.");
+	}
 
 	LocalVector<float> vertices;
 	LocalVector<float> normals;

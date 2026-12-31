@@ -3118,14 +3118,19 @@ RTMaterialData *RenderRaytracing::process_material(RID p_material_rid, uint16_t 
 		float basis[4] = { 1, 0, 0, 1 };
 		float offset[2] = { 0, 0 };
 		uint32_t channel = 0;
-		uint32_t padding = 0;
+		uint32_t sampler = 0;
 	};
 	static_assert(sizeof(TextureMappingRecord) == 32);
 	TextureMappingRecord mappings[6];
 	static_assert(sizeof(mappings) == 192);
 	bool has_mapping = false;
 	bool uses_uv2 = false;
-	if (is_base_material) {
+	const Variant mapping_state = material_storage->material_get_param(p_material_rid, "mapping_rt_flags");
+	const int mapping_flags = mapping_state.get_type() == Variant::INT ? int(mapping_state) : 0;
+	if (mapping_flags & 4) {
+		WARN_PRINT_ONCE("RT: independent UV controls are present for a material effect not shaded by the current path tracer (rim, clearcoat, anisotropy, subsurface/transmittance, refraction, or bent normal). Raster mapping is retained.");
+	}
+	if (is_base_material && (mapping_flags & 1)) {
 		using BM = BaseMaterial3D;
 		const BM::TextureParam slots[] = {
 			BM::TEXTURE_ALBEDO, BM::TEXTURE_NORMAL,
@@ -3134,10 +3139,21 @@ RTMaterialData *RenderRaytracing::process_material(RID p_material_rid, uint16_t 
 			rt_state.orm ? BM::TEXTURE_ORM : BM::TEXTURE_AMBIENT_OCCLUSION,
 			BM::TEXTURE_EMISSION,
 		};
+		const Variant shared_filter = material_storage->material_get_param(p_material_rid, "mapping_shared_filter");
+		const Variant shared_repeat = material_storage->material_get_param(p_material_rid, "mapping_shared_repeat");
 		for (int i = 0; i < 6; i++) {
 			const String prefix = "mapping_" + itos(slots[i]);
+			const Variant sampler = material_storage->material_get_param(p_material_rid, StringName(prefix + "_sampler"));
+			const int mode = sampler.get_type() == Variant::INT ? int(sampler) : 0;
 			const Variant channel = material_storage->material_get_param(p_material_rid, StringName(prefix + "_channel"));
-			if (channel.get_type() != Variant::INT || int(channel) < BM::TEXTURE_UV_1 || int(channel) > BM::TEXTURE_UV_2) {
+			const bool explicit_channel = channel.get_type() == Variant::INT && int(channel) >= BM::TEXTURE_UV_1 && int(channel) <= BM::TEXTURE_UV_2;
+			if (mode || explicit_channel) {
+				const int filter = (mode & 7) ? (mode & 7) - 1 : (shared_filter.get_type() == Variant::INT ? int(shared_filter) : 3);
+				const bool repeat = (mode >> 3) ? (mode >> 3) == 2 : (shared_repeat.get_type() == Variant::INT ? int(shared_repeat) != 0 : true);
+				mappings[i].sampler = uint32_t(CLAMP(filter, 0, 5) + (repeat ? 6 : 0) + 1);
+				has_mapping = true;
+			}
+			if (!explicit_channel) {
 				continue;
 			}
 			const Variant basis = material_storage->material_get_param(p_material_rid, StringName(prefix + "_basis"));
@@ -3159,7 +3175,7 @@ RTMaterialData *RenderRaytracing::process_material(RID p_material_rid, uint16_t 
 		}
 	}
 	const bool is_builtin_standard = material_storage->material_is_builtin_standard_3d(p_material_rid);
-	mat_data->is_custom_shader = !is_builtin_standard || material_storage->material_requires_custom_rt_hit_group(p_material_rid);
+	mat_data->is_custom_shader = !is_builtin_standard || material_storage->material_requires_custom_rt_hit_group(p_material_rid) || (mapping_flags & 2);
 
 	// Fixed-function materials need only the mapping prefix; custom shaders append
 	// their existing UBO to it. Both use the same pool allocation/lifetime.
@@ -3196,6 +3212,7 @@ RTMaterialData *RenderRaytracing::process_material(RID p_material_rid, uint16_t 
 				mat_ubo_pool_release(mat_data->uniform_pool_slot);
 				mat_data->uniform_pool_slot = UINT32_MAX;
 			}
+			WARN_PRINT_ONCE("RT Material UBO falling back to dedicated buffer (oversized or pool exhausted).");
 			_mat_free_dedicated_buffer(mat_data);
 			mat_data->uniform_buffer = RD::get_singleton()->storage_buffer_create(total_size, data, 0, RD::BUFFER_CREATION_DEVICE_ADDRESS_BIT);
 			if (mat_data->uniform_buffer.is_valid()) {

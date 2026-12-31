@@ -59,6 +59,7 @@ float specular = 0.5;
 vec3 emission = vec3(0.0);
 float emission_indirect = 1.0;
 vec3 normal_map = vec3(0.5, 0.5, 1.0);
+vec3 bent_normal_map = vec3(0.5, 0.5, 1.0);
 float normal_map_depth = 1.0;
 float ao = 1.0;
 float ao_light_affect = 0.0;
@@ -121,9 +122,9 @@ vec4 rt_fwidth(vec4 value) {
 }
 
 /* RT_CUSTOM_TEXTURE_DEFINES */
-mat3 rt_material_uv_frame(vec3 p, mat3 fallback, vec2 uv, vec4 basis, bool secondary) {
+mat3 rt_material_uv_frame(vec3 p, mat3 fallback, vec3 uv_channel, vec4 basis) {
 	GeometryData geom = geometries[RT_HIT_GEOMETRY_IDX];
-	return rt_mapping_triangle_frame(geom, mat3(rt_modelview_matrix), fallback, basis, secondary);
+	return rt_mapping_triangle_frame(geom, mat3(rt_modelview_matrix), fallback, basis, uv_channel.z > 0.5);
 }
 
 /* RT_CUSTOM_FRAGMENT_GLOBALS */

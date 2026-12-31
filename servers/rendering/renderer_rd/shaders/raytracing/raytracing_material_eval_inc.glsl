@@ -45,12 +45,20 @@ vec4 sample_bindless_texture_point(uint tex_idx, vec2 uv) {
 }
 
 // Sample a MaterialData *_texture with the appropriate filter based on material flags.
-vec4 sample_material_texture(uint p_texture, vec2 uv, uint mat_flags) {
+vec4 sample_material_texture(uint p_texture, vec2 uv, uint mat_flags, uint sampler_mode) {
 	uint tex_idx = rt_texture_index(p_texture);
+	if (sampler_mode != 0u) {
+		return rt_sample_slot_lod(tex_idx, uv, sampler_mode, 0.0);
+	}
 	if ((mat_flags & RT_MAT_FLAG_POINT_FILTER) != 0u) {
 		return sample_bindless_texture_point(tex_idx, uv);
 	}
 	return sample_bindless_texture(tex_idx, uv);
+}
+
+// Preserve the procedural default-material call sites.
+vec4 sample_material_texture(uint p_texture, vec2 uv, uint mat_flags) {
+	return sample_material_texture(p_texture, uv, mat_flags, 0u);
 }
 
 // ============================================================================
@@ -67,6 +75,7 @@ struct MaterialUV {
 	vec3 blend_normal; // Normal the weights came from, in the mapping space.
 	bool triplanar;
 	bool object_space; // Triplanar mapping runs in model space, not world space.
+	uint sampler_mode;
 };
 
 // Addressing parameters of one BaseMaterial3D UV channel.
@@ -111,6 +120,7 @@ MaterialUV material_uv_compute(MaterialUVChannel ch, vec2 mesh_uv,
 	muv.blend_normal = world_normal;
 	muv.triplanar = ch.triplanar;
 	muv.object_space = ch.object_space;
+	muv.sampler_mode = 0u;
 
 	if (muv.triplanar) {
 		vec3 pos = muv.object_space ? object_pos : world_pos;
@@ -150,6 +160,7 @@ MaterialUV material_uv_from_world(MaterialData mat, GeometryData geom, vec2 mesh
 // legacy triplanar / scale / offset behavior.
 MaterialUV material_uv_for_slot(MaterialData mat, uint slot, MaterialUV inherited, vec2 uv1, vec2 uv2) {
 	RTTextureMapping mapping = rt_texture_mapping(mat, slot);
+	inherited.sampler_mode = mapping.sampler_mode;
 	if (mapping.channel != 0u) {
 		inherited.uv = rt_map_texture_uv(mapping, uv1, uv2);
 		inherited.triplanar = false;
@@ -160,14 +171,14 @@ MaterialUV material_uv_for_slot(MaterialData mat, uint slot, MaterialUV inherite
 // Sample a material texture through the resolved addressing.
 vec4 material_uv_sample(uint tex_idx, MaterialUV muv, uint mat_flags) {
 	if (!muv.triplanar) {
-		return sample_material_texture(tex_idx, muv.uv, mat_flags);
+		return sample_material_texture(tex_idx, muv.uv, mat_flags, muv.sampler_mode);
 	}
 
 	vec3 p = muv.triplanar_pos;
 	vec3 w = muv.triplanar_weight;
-	vec4 samp = sample_material_texture(tex_idx, p.xy, mat_flags) * w.z;
-	samp += sample_material_texture(tex_idx, p.xz, mat_flags) * w.y;
-	samp += sample_material_texture(tex_idx, p.zy * vec2(-1.0, 1.0), mat_flags) * w.x;
+	vec4 samp = sample_material_texture(tex_idx, p.xy, mat_flags, muv.sampler_mode) * w.z;
+	samp += sample_material_texture(tex_idx, p.xz, mat_flags, muv.sampler_mode) * w.y;
+	samp += sample_material_texture(tex_idx, p.zy * vec2(-1.0, 1.0), mat_flags, muv.sampler_mode) * w.x;
 	return samp;
 }
 
@@ -224,7 +235,7 @@ vec2 material_roughness_metallic(MaterialData mat, MaterialUV muv, vec2 uv1, vec
 	MaterialUV roughness_uv = material_uv_for_slot(mat, RT_MAPPING_ROUGHNESS, muv, uv1, uv2);
 	MaterialUV metallic_uv = material_uv_for_slot(mat, RT_MAPPING_METALLIC, muv, uv1, uv2);
 	vec4 roughness_tex = material_uv_sample(mat.roughness_texture, roughness_uv, mat.flags);
-	bool same_mapping = roughness_uv.triplanar == metallic_uv.triplanar && all(equal(roughness_uv.uv, metallic_uv.uv));
+	bool same_mapping = roughness_uv.sampler_mode == metallic_uv.sampler_mode && roughness_uv.triplanar == metallic_uv.triplanar && all(equal(roughness_uv.uv, metallic_uv.uv));
 	vec4 metallic_tex = rt_texture_index(mat.metallic_texture) == rt_texture_index(mat.roughness_texture) && same_mapping
 			? roughness_tex
 			: material_uv_sample(mat.metallic_texture, metallic_uv, mat.flags);

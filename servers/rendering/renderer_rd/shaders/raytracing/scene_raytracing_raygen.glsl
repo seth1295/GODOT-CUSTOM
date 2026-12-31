@@ -804,19 +804,11 @@ void main() {
 	if ((mat.flags & RT_MAT_FLAG_HAS_NORMAL_MAP) != 0u) {
 		RTTextureMapping normal_mapping = rt_texture_mapping(mat, RT_MAPPING_NORMAL);
 		if (normal_mapping.channel != 0u) {
-			// Correct normal under non-uniform scale for explicitly mapped normals.
 			GeometryData geom = geometries[h.geometry_idx];
-			if ((geom.flags & FLAG_PROCEDURAL) == 0u) {
-				uint i0, i1, i2;
-				get_triangle_indices(geom, i0, i1, i2);
-				vec3 bary = vec3(1.0 - attribs.x - attribs.y, attribs.x, attribs.y);
-				TBNResult tbn = fetch_tbn(geom, i0, i1, i2, bary);
-				vec3 world_normal = normalize(transpose(mat3(gl_WorldToObjectEXT)) * tbn.normal);
-				h.geometry_normal = rt_side_checked_normal(geom, world_normal, h.is_front_face);
-			}
 			mat3 frame = rt_mapping_triangle_frame(geom, mat3(gl_ObjectToWorldEXT), mat3(h.tangent, h.bitangent, h.geometry_normal), normal_mapping.basis, normal_mapping.channel == 2u);
 			h.tangent = frame[0];
 			h.bitangent = frame[1];
+			h.geometry_normal = frame[2];
 		}
 		vec3 normal_sample = material_uv_sample(mat.normal_texture, material_uv_for_slot(mat, RT_MAPPING_NORMAL, muv, h.uv, h.uv2), mat.flags).rgb;
 		tangent_space_normal.xy = normal_sample.xy * 2.0 - 1.0;

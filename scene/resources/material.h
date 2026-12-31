@@ -368,6 +368,8 @@ private:
 		Vector2 scale = Vector2(1, 1);
 		Vector2 offset;
 		float rotation = 0.0f;
+		int8_t filter = -1;
+		int8_t repeat = -1;
 	};
 	Vector<TextureMapping> texture_mappings;
 	TextureMapping _get_texture_mapping(TextureParam p_param) const;
@@ -410,6 +412,8 @@ private:
 		uint32_t flags;
 		uint32_t mapping_uv1;
 		uint32_t mapping_uv2;
+		uint8_t mapping_samplers[TEXTURE_MAX];
+		uint8_t mapping_padding[5];
 
 		MaterialKey() {
 			memset(this, 0, sizeof(MaterialKey));
@@ -479,6 +483,7 @@ private:
 		}
 
 		for (int i = 0; i < texture_mappings.size(); i++) {
+			mk.mapping_samplers[i] = uint8_t(texture_mappings[i].filter + 1) | (uint8_t(texture_mappings[i].repeat + 1) << 3);
 			if (texture_mappings[i].channel == TEXTURE_UV_1) {
 				mk.mapping_uv1 |= uint32_t(1) << i;
 			} else if (texture_mappings[i].channel == TEXTURE_UV_2) {
@@ -807,6 +812,11 @@ public:
 	Vector2 get_texture_uv_offset(TextureParam p_param) const;
 	void set_texture_uv_rotation(TextureParam p_param, float p_rotation);
 	float get_texture_uv_rotation(TextureParam p_param) const;
+	void set_texture_sampler_filter(TextureParam p_param, int p_filter);
+	int get_texture_sampler_filter(TextureParam p_param) const;
+	void set_texture_sampler_repeat(TextureParam p_param, int p_repeat);
+	int get_texture_sampler_repeat(TextureParam p_param) const;
+	bool uses_material_uv2() const;
 	// Used only for shader material conversion
 	Ref<Texture2D> get_texture_by_name(const StringName &p_name) const;
 

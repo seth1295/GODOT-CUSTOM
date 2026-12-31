@@ -3388,7 +3388,7 @@ const ShaderLanguage::BuiltinFuncDef ShaderLanguage::builtin_func_defs[] = {
 	{ "textureQueryLevels", TYPE_INT, { TYPE_USAMPLER3D }, { "sampler" }, TAG_GLOBAL, true },
 	{ "textureQueryLevels", TYPE_INT, { TYPE_SAMPLERCUBE }, { "sampler" }, TAG_GLOBAL, true },
 
-	{ "material_uv_frame", TYPE_MAT3, { TYPE_VEC3, TYPE_MAT3, TYPE_VEC2, TYPE_VEC4, TYPE_BOOL }, { "position", "fallback", "uv", "basis", "secondary" }, TAG_GLOBAL, false },
+	{ "material_uv_frame", TYPE_MAT3, { TYPE_VEC3, TYPE_MAT3, TYPE_VEC3, TYPE_VEC4, TYPE_VOID }, { "position", "fallback", "uv_channel", "basis" }, TAG_GLOBAL, false },
 
 	// dFdx
 

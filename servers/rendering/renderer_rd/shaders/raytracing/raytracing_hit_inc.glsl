@@ -199,6 +199,8 @@ vec3 rt_mapping_position(GeometryData geom, uint index) {
 	return vec3(vb.v[i], vb.v[i + 1u], stride >= 3u ? vb.v[i + 2u] : 0.0);
 }
 
+TBNResult fetch_tbn(in GeometryData geom, uint i0, uint i1, uint i2, vec3 bary);
+
 mat3 rt_mapping_triangle_frame(GeometryData geom, mat3 object_to_space, mat3 fallback, vec4 basis, bool secondary) {
 	uint offset = secondary ? geom.uv2_byte_offset : geom.uv_byte_offset;
 	uint scale = secondary ? geom.uv2_scale_packed : geom.uv_scale_packed;
@@ -214,6 +216,16 @@ mat3 rt_mapping_triangle_frame(GeometryData geom, mat3 object_to_space, mat3 fal
 	mat2 transform = mat2(basis.xy, basis.zw);
 	vec2 d1 = transform * (fetch_uv_vertex(geom, offset, scale, i1) - uv0);
 	vec2 d2 = transform * (fetch_uv_vertex(geom, offset, scale, i2) - uv0);
+	if (abs(determinant(object_to_space)) > 1e-12) {
+		vec3 bary = vec3(1.0 - attribs.x - attribs.y, attribs.x, attribs.y);
+		TBNResult tbn = fetch_tbn(geom, i0, i1, i2, bary);
+		vec3 corrected = normalize(transpose(inverse(object_to_space)) * tbn.normal);
+		if (dot(corrected, fallback[2]) < 0.0) {
+			corrected = -corrected;
+		}
+		mat3 frame = material_uv_frame_edges(e1, e2, d1, d2, mat3(fallback[0], fallback[1], corrected));
+		return frame;
+	}
 	return material_uv_frame_edges(e1, e2, d1, d2, fallback);
 }
 #endif

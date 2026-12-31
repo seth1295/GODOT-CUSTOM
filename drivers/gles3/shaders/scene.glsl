@@ -1601,8 +1601,8 @@ mat3 material_uv_frame_edges(vec3 e1, vec3 e2, vec2 d1, vec2 d2, mat3 fallback) 
 
 // Derivatives are of transformed UVs and view-space position, so nonuniform
 // instance transforms, rotations and mirrored islands all affect the frame.
-mat3 material_uv_frame(vec3 p, mat3 fallback, vec2 uv, vec4 basis, bool secondary) {
-	return material_uv_frame_edges(dFdx(p), dFdy(p), dFdx(uv), dFdy(uv), fallback);
+mat3 material_uv_frame(vec3 p, mat3 fallback, vec3 uv_channel, vec4 basis) {
+	return material_uv_frame_edges(dFdx(p), dFdy(p), dFdx(uv_channel.xy), dFdy(uv_channel.xy), fallback);
 }
 
 #GLOBALS

@@ -2877,13 +2877,7 @@ Node *ResourceImporterScene::_generate_meshes(Node *p_node, const Dictionary &p_
 						if (mat.is_null()) {
 							continue;
 						}
-						bool uses_uv2 = mat->get_flag(BaseMaterial3D::FLAG_AO_ON_UV2) || mat->get_flag(BaseMaterial3D::FLAG_EMISSION_ON_UV2) ||
-								(mat->get_feature(BaseMaterial3D::FEATURE_DETAIL) && mat->get_detail_uv() == BaseMaterial3D::DETAIL_UV_2);
-						for (int slot = 0; slot < BaseMaterial3D::TEXTURE_MAX && !uses_uv2; slot++) {
-							uses_uv2 = mat->get_texture(BaseMaterial3D::TextureParam(slot)).is_valid() &&
-									mat->get_texture_uv_channel(BaseMaterial3D::TextureParam(slot)) == BaseMaterial3D::TEXTURE_UV_2;
-						}
-						if (uses_uv2) {
+						if (mat->uses_material_uv2()) {
 							WARN_PRINT(vformat("Mesh '%s': authored secondary material UVs are preserved; automatic lightmap unwrap is disabled for this mesh.", importer_mesh->get_name()));
 							bake_lightmaps = false;
 							break;

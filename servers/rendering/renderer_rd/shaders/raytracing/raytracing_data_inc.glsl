@@ -160,16 +160,18 @@ struct RTTextureMapping {
 	vec4 basis;
 	vec2 offset;
 	uint channel;
+	uint sampler_mode;
 };
 
 RTTextureMapping rt_texture_mapping(MaterialData mat, uint slot) {
-	RTTextureMapping m = RTTextureMapping(vec4(1.0, 0.0, 0.0, 1.0), vec2(0.0), 0u);
+	RTTextureMapping m = RTTextureMapping(vec4(1.0, 0.0, 0.0, 1.0), vec2(0.0), 0u, 0u);
 	if ((mat.flags & RT_MAT_FLAG_INDEPENDENT_UV) != 0u && mat.uniform_address != 0ul) {
 		FloatBuffer data = FloatBuffer(mat.uniform_address + uint64_t(slot * 32u));
 		m.basis = vec4(data.v[0], data.v[1], data.v[2], data.v[3]);
 		m.offset = vec2(data.v[4], data.v[5]);
 		Uint32Buffer words = Uint32Buffer(mat.uniform_address + uint64_t(slot * 32u));
 		m.channel = words.v[6];
+		m.sampler_mode = words.v[7];
 	}
 	return m;
 }

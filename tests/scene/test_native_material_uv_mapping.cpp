@@ -46,6 +46,8 @@ TEST_CASE("[SceneTree] [NativeMaterialUV] Default mappings and independent slots
 		CHECK(mat->get_texture_uv_scale(slot) == Vector2(1, 1));
 		CHECK(mat->get_texture_uv_offset(slot) == Vector2());
 		CHECK(mat->get_texture_uv_rotation(slot) == 0.0f);
+		CHECK(mat->get_texture_sampler_filter(slot) == -1);
+		CHECK(mat->get_texture_sampler_repeat(slot) == -1);
 	}
 	mat->set_texture_uv_channel(BaseMaterial3D::TEXTURE_NORMAL, BaseMaterial3D::TEXTURE_UV_2);
 	mat->set_texture_uv_scale(BaseMaterial3D::TEXTURE_NORMAL, Vector2(2, -3));
@@ -56,12 +58,30 @@ TEST_CASE("[SceneTree] [NativeMaterialUV] Default mappings and independent slots
 	CHECK(mat->get_texture_uv_scale(BaseMaterial3D::TEXTURE_NORMAL) == Vector2(2, -3));
 	CHECK(mat->get_texture_uv_offset(BaseMaterial3D::TEXTURE_NORMAL) == Vector2(0.25, 0.5));
 	CHECK(mat->get_texture_uv_rotation(BaseMaterial3D::TEXTURE_NORMAL) == 0.5f);
+	mat->set_texture_sampler_filter(BaseMaterial3D::TEXTURE_NORMAL, BaseMaterial3D::TEXTURE_FILTER_NEAREST);
+	mat->set_texture_sampler_repeat(BaseMaterial3D::TEXTURE_NORMAL, 0);
 	Ref<StandardMaterial3D> copy = mat->duplicate();
 	REQUIRE(copy.is_valid());
 	CHECK(copy->get_texture_uv_channel(BaseMaterial3D::TEXTURE_NORMAL) == BaseMaterial3D::TEXTURE_UV_2);
 	CHECK(copy->get_texture_uv_scale(BaseMaterial3D::TEXTURE_NORMAL) == Vector2(2, -3));
 	CHECK(copy->get_texture_uv_offset(BaseMaterial3D::TEXTURE_NORMAL) == Vector2(0.25, 0.5));
 	CHECK(copy->get_texture_uv_rotation(BaseMaterial3D::TEXTURE_NORMAL) == 0.5f);
+	CHECK(copy->get_texture_sampler_filter(BaseMaterial3D::TEXTURE_NORMAL) == BaseMaterial3D::TEXTURE_FILTER_NEAREST);
+	CHECK(copy->get_texture_sampler_repeat(BaseMaterial3D::TEXTURE_NORMAL) == 0);
+}
+
+TEST_CASE("[SceneTree] [NativeMaterialUV] Packed ORM and inherited material state") {
+	Ref<ORMMaterial3D> mat;
+	mat.instantiate();
+	mat->set_texture_uv_channel(BaseMaterial3D::TEXTURE_ORM, BaseMaterial3D::TEXTURE_UV_2);
+	mat->set_texture_uv_scale(BaseMaterial3D::TEXTURE_ORM, Vector2(8, 4));
+	mat->set_texture_sampler_repeat(BaseMaterial3D::TEXTURE_ORM, 1);
+	CHECK(mat->get_texture_uv_channel(BaseMaterial3D::TEXTURE_ORM) == BaseMaterial3D::TEXTURE_UV_2);
+	CHECK(mat->get_texture_uv_scale(BaseMaterial3D::TEXTURE_ORM) == Vector2(8, 4));
+	CHECK(mat->get_texture_sampler_repeat(BaseMaterial3D::TEXTURE_ORM) == 1);
+	CHECK(mat->get_texture_uv_channel(BaseMaterial3D::TEXTURE_ALBEDO) == BaseMaterial3D::TEXTURE_UV_INHERIT);
+	mat->set_texture_uv_channel(BaseMaterial3D::TEXTURE_ORM, BaseMaterial3D::TEXTURE_UV_INHERIT);
+	CHECK(mat->get_texture_uv_scale(BaseMaterial3D::TEXTURE_ORM) == Vector2(8, 4));
 }
 
 } // namespace TestNativeMaterialUVMapping
