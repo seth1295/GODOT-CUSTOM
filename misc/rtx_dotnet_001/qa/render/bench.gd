@@ -10,6 +10,8 @@ var workload := "static"
 var out := ""
 var warmup := 120
 var frames := 300
+var warmup_seconds := 30.0
+var measure_seconds := 60.0
 
 func _initialize() -> void:
 	run.call_deferred()
@@ -80,10 +82,10 @@ func build_scene() -> void:
 	camera.fov = 62
 	pose(0)
 
-func pose(frame: int) -> void:
+func pose(seconds: float) -> void:
 	var angle := 0.6
 	if workload == "orbit":
-		angle += float(frame) * 0.0025
+		angle += seconds * 0.15
 	camera.position = Vector3(25 * sin(angle), 13, 25 * cos(angle))
 	camera.look_at(Vector3(0, 1, 0))
 
@@ -94,7 +96,9 @@ func run() -> void:
 		if a.begins_with("--out="): out = a.trim_prefix("--out=")
 		if a.begins_with("--warmup="): warmup = int(a.trim_prefix("--warmup="))
 		if a.begins_with("--frames="): frames = int(a.trim_prefix("--frames="))
-	if mode not in ["raster", "rtx", "dlss", "rtx-dlss"] or workload not in ["static", "orbit"] or out.is_empty() or warmup < 1 or frames < 1:
+		if a.begins_with("--warmup-seconds="): warmup_seconds = float(a.trim_prefix("--warmup-seconds="))
+		if a.begins_with("--measure-seconds="): measure_seconds = float(a.trim_prefix("--measure-seconds="))
+	if mode not in ["raster", "rtx", "dlss", "rtx-dlss"] or workload not in ["static", "orbit"] or out.is_empty() or warmup < 1 or frames < 1 or warmup_seconds < 30.0 or measure_seconds < 60.0:
 		fail("invalid arguments")
 		return
 	if DisplayServer.get_name() == "headless":
@@ -127,19 +131,32 @@ func run() -> void:
 			environment.set("pathtracing_denoiser", 1)
 	var rid := root.get_viewport_rid()
 	RenderingServer.viewport_set_measure_render_time(rid, true)
-	for i in warmup:
-		pose(i)
+	# First completed draw is separate from both warmup and measurement.
+	await process_frame
+	await RenderingServer.frame_post_draw
+	var ready_ms := Time.get_ticks_msec()
+	print("RTXQA_FIRST_DRAW engine_ticks_ms=",ready_ms)
+	var warm_start := Time.get_ticks_usec()
+	var warm_frames := 0
+	while warm_frames < warmup or float(Time.get_ticks_usec()-warm_start)/1000000.0 < warmup_seconds:
+		pose(float(Time.get_ticks_usec()-warm_start)/1000000.0)
 		await process_frame
 		await RenderingServer.frame_post_draw
+		warm_frames += 1
+	var warm_elapsed := float(Time.get_ticks_usec()-warm_start)/1000000.0
+	print("RTXQA_MEASURE_START warmup_seconds=",warm_elapsed," warmup_frames=",warm_frames)
 	var samples := []
-	var last := Time.get_ticks_usec()
-	for i in frames:
-		pose(i+warmup)
+	var timestamp_names := PackedStringArray()
+	var measure_start := Time.get_ticks_usec()
+	var last := measure_start
+	var next_profile := measure_start
+	while samples.size() < frames or float(Time.get_ticks_usec()-measure_start)/1000000.0 < measure_seconds:
+		pose(float(Time.get_ticks_usec()-measure_start)/1000000.0)
 		await process_frame
 		await RenderingServer.frame_post_draw
 		var now := Time.get_ticks_usec()
 		samples.append({
-			"frame": i,
+			"frame": samples.size(),
 			"frame_ms": (now-last)/1000.0,
 			"render_cpu_ms": RenderingServer.viewport_get_measured_render_time_cpu(rid),
 			"setup_cpu_ms": RenderingServer.get_frame_setup_time_cpu(),
@@ -147,7 +164,14 @@ func run() -> void:
 			"engine_ram_bytes": OS.get_static_memory_usage(),
 			"engine_video_bytes": RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED)
 		})
+		if rd != null and now >= next_profile:
+			for i in rd.get_captured_timestamps_count():
+				var label := rd.get_captured_timestamp_name(i)
+				if not timestamp_names.has(label): timestamp_names.append(label)
+			next_profile = now + 500000
 		last = now
+	var measured_elapsed := float(last-measure_start)/1000000.0
+	print("RTXQA_MEASURE_END seconds=",measured_elapsed," frames=",samples.size())
 	var image := root.get_texture().get_image()
 	if image == null or image.is_empty() or image.save_png(out.path_join("frame.png")) != OK:
 		fail("capture failed")
@@ -156,15 +180,12 @@ func run() -> void:
 	if file == null:
 		fail("failed to open output")
 		return
-	var timestamp_names := PackedStringArray()
-	if rd != null:
-		for i in rd.get_captured_timestamps_count():
-			timestamp_names.append(rd.get_captured_timestamp_name(i))
 	var result := {
 		"engine": Engine.get_version_info(), "mode_requested": mode,
 		"pathtracing_property": has_pt, "rt_pipeline_capability": rt_capable,
 		"pathtracing_requested": has_pt and bool(environment.get("pathtracing_enabled")),
-		"workload": workload, "warmup": warmup, "frames": frames,
+		"workload": workload, "warmup": warm_frames, "frames": samples.size(),
+		"first_draw_engine_ms": ready_ms, "warmup_seconds": warm_elapsed, "measurement_seconds": measured_elapsed,
 		"scaling_mode": root.scaling_3d_mode, "scaling_scale": root.scaling_3d_scale,
 		"renderer": RenderingServer.get_current_rendering_method(),
 		"driver": RenderingServer.get_current_rendering_driver_name(),

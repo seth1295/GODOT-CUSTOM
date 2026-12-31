@@ -1,4 +1,4 @@
-"""Short integrated renderer feature checks, NOT matched performance results."""
+"""Timed integrated renderer feature checks, NOT matched performance results."""
 import argparse
 import json
 from pathlib import Path
@@ -16,7 +16,7 @@ def main():
     if not editor.is_file() or editor.name.endswith(".console.exe"):
         p.error("provide the exact native editor binary")
     out.mkdir(parents=True,exist_ok=False)
-    args=SimpleNamespace(warmup=30,frames=60,timeout=180)
+    args=SimpleNamespace(warmup=120,frames=300,warmup_seconds=30.0,measure_seconds=60.0,timeout=900)
     # Copy the exact native executable and managed support, but no proprietary vendor DLLs.
     stripped=out/"no-vendor"
     stripped.mkdir()
