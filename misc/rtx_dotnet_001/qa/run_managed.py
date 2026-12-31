@@ -78,7 +78,7 @@ def main():
         cwd=Path(cmd[0]).parent if label.startswith("standalone-") else project
         start=time.monotonic()
         log=out/(label+".log")
-        if label.startswith("standalone-") or label=="editor-run":
+        if label.startswith(("standalone-","editor-","export-")):
             command[1:1]=["--log-file",str(out/(label+"-engine.log"))]
         with log.open("w",encoding="utf-8") as f:
             f.write(subprocess.list2cmdline(command)+"\n");f.flush()
@@ -89,7 +89,7 @@ def main():
         txt=log.read_text(encoding="utf-8",errors="replace")
         engine_log=out/(label+"-engine.log")
         if engine_log.is_file():txt+="\n"+engine_log.read_text(encoding="utf-8",errors="replace")
-        errors=[l for l in txt.splitlines() if any(t in l for t in ("SCRIPT ERROR:","ERROR:","Parse Error:","FATAL:","error CS"))]
+        errors=[l for l in txt.splitlines() if any(t in l for t in ("SCRIPT ERROR:","ERROR:","Parse Error:","FATAL:","error CS","CrashHandler"))]
         if label.startswith("standalone-") or label=="editor-run":
             for marker in ("RTXQA_MANAGED_COMPLETE=true","RTXQA_TYPED_MATERIAL_PHYSICS=true","RTXQA_MANAGED_CAPTURE=true"):
                 if marker.lower() not in txt.lower():errors.append("missing "+marker)
