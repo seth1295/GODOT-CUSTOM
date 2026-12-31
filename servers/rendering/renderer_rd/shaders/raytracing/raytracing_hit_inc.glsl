@@ -164,6 +164,72 @@ vec4 fetch_color(in GeometryData geom, uint i0, uint i1, uint i2, vec3 bary) {
 	return bary.x * col0 + bary.y * col1 + bary.z * col2;
 }
 
+#if defined(RT_STAGE_CLOSEST_HIT) || defined(RT_STAGE_ANY_HIT)
+mat3 material_uv_frame_edges(vec3 e1, vec3 e2, vec2 d1, vec2 d2, mat3 fallback) {
+	float det = d1.x * d2.y - d1.y * d2.x;
+	float threshold = 1e-7 * max(length(d1) * length(d2), 1e-20);
+	if (abs(det) <= threshold) {
+		return fallback;
+	}
+	vec3 n = normalize(fallback[2]);
+	vec3 t = (e1 * d2.y - e2 * d1.y) * sign(det);
+	vec3 b = (e2 * d1.x - e1 * d2.x) * sign(det);
+	t -= n * dot(n, t);
+	if (dot(t, t) <= 1e-20 || dot(b, b) <= 1e-20) {
+		return fallback;
+	}
+	t = normalize(t);
+	vec3 cross_nt = cross(n, t);
+	float handedness = dot(cross_nt, b) < 0.0 ? -1.0 : 1.0;
+	return mat3(t, cross_nt * handedness, n);
+}
+
+// Read the same triangle positions that the BLAS uses. Compressed coordinates
+// are expanded by the surface AABB before applying the instance transform.
+vec3 rt_mapping_position(GeometryData geom, uint index) {
+	if ((geom.flags & FLAG_COMPRESSED) != 0u) {
+		Uint32Buffer vb = Uint32Buffer(geom.vertex_address);
+		vec2 xy = unpackUnorm2x16(vb.v[index * 2u]);
+		float z = unpackUnorm2x16(vb.v[index * 2u + 1u]).x;
+		return vec3(xy, z) * vec3(geom.aabb_size_x, geom.aabb_size_y, geom.aabb_size_z) + vec3(geom.aabb_pos_x, geom.aabb_pos_y, geom.aabb_pos_z);
+	}
+	FloatBuffer vb = FloatBuffer(geom.vertex_address);
+	uint stride = geom.position_stride >> 2;
+	uint i = index * stride;
+	return vec3(vb.v[i], vb.v[i + 1u], stride >= 3u ? vb.v[i + 2u] : 0.0);
+}
+
+TBNResult fetch_tbn(in GeometryData geom, uint i0, uint i1, uint i2, vec3 bary);
+
+mat3 rt_mapping_triangle_frame(GeometryData geom, mat3 object_to_space, mat3 fallback, vec4 basis, bool secondary) {
+	uint offset = secondary ? geom.uv2_byte_offset : geom.uv_byte_offset;
+	uint scale = secondary ? geom.uv2_scale_packed : geom.uv_scale_packed;
+	if ((geom.flags & FLAG_PROCEDURAL) != 0u || geom.vertex_address == 0ul || geom.attribute_address == 0ul || offset == OFFSET_NONE) {
+		return fallback;
+	}
+	uint i0, i1, i2;
+	get_triangle_indices(geom, i0, i1, i2);
+	vec3 p0 = rt_mapping_position(geom, i0);
+	vec3 e1 = object_to_space * (rt_mapping_position(geom, i1) - p0);
+	vec3 e2 = object_to_space * (rt_mapping_position(geom, i2) - p0);
+	vec2 uv0 = fetch_uv_vertex(geom, offset, scale, i0);
+	mat2 transform = mat2(basis.xy, basis.zw);
+	vec2 d1 = transform * (fetch_uv_vertex(geom, offset, scale, i1) - uv0);
+	vec2 d2 = transform * (fetch_uv_vertex(geom, offset, scale, i2) - uv0);
+	if (abs(determinant(object_to_space)) > 1e-12) {
+		vec3 bary = vec3(1.0 - attribs.x - attribs.y, attribs.x, attribs.y);
+		TBNResult tbn = fetch_tbn(geom, i0, i1, i2, bary);
+		vec3 corrected = normalize(transpose(inverse(object_to_space)) * tbn.normal);
+		if (dot(corrected, fallback[2]) < 0.0) {
+			corrected = -corrected;
+		}
+		mat3 frame = material_uv_frame_edges(e1, e2, d1, d2, mat3(fallback[0], fallback[1], corrected));
+		return frame;
+	}
+	return material_uv_frame_edges(e1, e2, d1, d2, fallback);
+}
+#endif
+
 // ============================================================================
 // TBN FETCHING
 // ============================================================================

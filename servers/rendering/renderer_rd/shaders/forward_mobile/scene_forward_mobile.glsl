@@ -986,6 +986,31 @@ layout(set = MATERIAL_UNIFORM_SET, binding = 0, std140) uniform MaterialUniforms
 /* clang-format on */
 #endif
 
+mat3 material_uv_frame_edges(vec3 e1, vec3 e2, vec2 d1, vec2 d2, mat3 fallback) {
+	float det = d1.x * d2.y - d1.y * d2.x;
+	float threshold = 1e-7 * max(length(d1) * length(d2), 1e-20);
+	if (abs(det) <= threshold) {
+		return fallback;
+	}
+	vec3 n = normalize(fallback[2]);
+	vec3 t = (e1 * d2.y - e2 * d1.y) * sign(det);
+	vec3 b = (e2 * d1.x - e1 * d2.x) * sign(det);
+	t -= n * dot(n, t);
+	if (dot(t, t) <= 1e-20 || dot(b, b) <= 1e-20) {
+		return fallback;
+	}
+	t = normalize(t);
+	vec3 cross_nt = cross(n, t);
+	float handedness = dot(cross_nt, b) < 0.0 ? -1.0 : 1.0;
+	return mat3(t, cross_nt * handedness, n);
+}
+
+// Derivatives are of transformed UVs and view-space position, so nonuniform
+// instance transforms, rotations and mirrored islands all affect the frame.
+mat3 material_uv_frame(vec3 p, mat3 fallback, vec3 uv_channel, vec4 basis) {
+	return material_uv_frame_edges(dFdx(p), dFdy(p), dFdx(uv_channel.xy), dFdy(uv_channel.xy), fallback);
+}
+
 #GLOBALS
 
 #define scene_data scene_data_block.data

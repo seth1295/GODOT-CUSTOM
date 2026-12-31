@@ -45,12 +45,20 @@ vec4 sample_bindless_texture_point(uint tex_idx, vec2 uv) {
 }
 
 // Sample a MaterialData *_texture with the appropriate filter based on material flags.
-vec4 sample_material_texture(uint p_texture, vec2 uv, uint mat_flags) {
+vec4 sample_material_texture(uint p_texture, vec2 uv, uint mat_flags, uint sampler_mode) {
 	uint tex_idx = rt_texture_index(p_texture);
+	if (sampler_mode != 0u) {
+		return rt_sample_slot_lod(tex_idx, uv, sampler_mode, 0.0);
+	}
 	if ((mat_flags & RT_MAT_FLAG_POINT_FILTER) != 0u) {
 		return sample_bindless_texture_point(tex_idx, uv);
 	}
 	return sample_bindless_texture(tex_idx, uv);
+}
+
+// Preserve the procedural default-material call sites.
+vec4 sample_material_texture(uint p_texture, vec2 uv, uint mat_flags) {
+	return sample_material_texture(p_texture, uv, mat_flags, 0u);
 }
 
 // ============================================================================
@@ -67,6 +75,7 @@ struct MaterialUV {
 	vec3 blend_normal; // Normal the weights came from, in the mapping space.
 	bool triplanar;
 	bool object_space; // Triplanar mapping runs in model space, not world space.
+	uint sampler_mode;
 };
 
 // Addressing parameters of one BaseMaterial3D UV channel.
@@ -111,6 +120,7 @@ MaterialUV material_uv_compute(MaterialUVChannel ch, vec2 mesh_uv,
 	muv.blend_normal = world_normal;
 	muv.triplanar = ch.triplanar;
 	muv.object_space = ch.object_space;
+	muv.sampler_mode = 0u;
 
 	if (muv.triplanar) {
 		vec3 pos = muv.object_space ? object_pos : world_pos;
@@ -146,17 +156,29 @@ MaterialUV material_uv_from_world(MaterialData mat, GeometryData geom, vec2 mesh
 	return material_uv_channel_from_world(material_uv1_channel(mat), mesh_uv, world_pos, world_normal);
 }
 
+// Apply an independent map to the raw interpolated UVs. Inherit retains the
+// legacy triplanar / scale / offset behavior.
+MaterialUV material_uv_for_slot(MaterialData mat, uint slot, MaterialUV inherited, vec2 uv1, vec2 uv2) {
+	RTTextureMapping mapping = rt_texture_mapping(mat, slot);
+	inherited.sampler_mode = mapping.sampler_mode;
+	if (mapping.channel != 0u) {
+		inherited.uv = rt_map_texture_uv(mapping, uv1, uv2);
+		inherited.triplanar = false;
+	}
+	return inherited;
+}
+
 // Sample a material texture through the resolved addressing.
 vec4 material_uv_sample(uint tex_idx, MaterialUV muv, uint mat_flags) {
 	if (!muv.triplanar) {
-		return sample_material_texture(tex_idx, muv.uv, mat_flags);
+		return sample_material_texture(tex_idx, muv.uv, mat_flags, muv.sampler_mode);
 	}
 
 	vec3 p = muv.triplanar_pos;
 	vec3 w = muv.triplanar_weight;
-	vec4 samp = sample_material_texture(tex_idx, p.xy, mat_flags) * w.z;
-	samp += sample_material_texture(tex_idx, p.xz, mat_flags) * w.y;
-	samp += sample_material_texture(tex_idx, p.zy * vec2(-1.0, 1.0), mat_flags) * w.x;
+	vec4 samp = sample_material_texture(tex_idx, p.xy, mat_flags, muv.sampler_mode) * w.z;
+	samp += sample_material_texture(tex_idx, p.xz, mat_flags, muv.sampler_mode) * w.y;
+	samp += sample_material_texture(tex_idx, p.zy * vec2(-1.0, 1.0), mat_flags, muv.sampler_mode) * w.x;
 	return samp;
 }
 
@@ -209,18 +231,21 @@ vec2 material_roughness_metallic_from_texels(MaterialData mat, vec4 p_roughness_
 }
 
 // ROUGHNESS and METALLIC (x, y) of BaseMaterial3D. ORM materials share one texture fetch.
-vec2 material_roughness_metallic(MaterialData mat, MaterialUV muv) {
-	vec4 roughness_tex = material_uv_sample(mat.roughness_texture, muv, mat.flags);
-	vec4 metallic_tex = rt_texture_index(mat.metallic_texture) == rt_texture_index(mat.roughness_texture)
+vec2 material_roughness_metallic(MaterialData mat, MaterialUV muv, vec2 uv1, vec2 uv2) {
+	MaterialUV roughness_uv = material_uv_for_slot(mat, RT_MAPPING_ROUGHNESS, muv, uv1, uv2);
+	MaterialUV metallic_uv = material_uv_for_slot(mat, RT_MAPPING_METALLIC, muv, uv1, uv2);
+	vec4 roughness_tex = material_uv_sample(mat.roughness_texture, roughness_uv, mat.flags);
+	bool same_mapping = roughness_uv.sampler_mode == metallic_uv.sampler_mode && roughness_uv.triplanar == metallic_uv.triplanar && all(equal(roughness_uv.uv, metallic_uv.uv));
+	vec4 metallic_tex = rt_texture_index(mat.metallic_texture) == rt_texture_index(mat.roughness_texture) && same_mapping
 			? roughness_tex
-			: material_uv_sample(mat.metallic_texture, muv, mat.flags);
+			: material_uv_sample(mat.metallic_texture, metallic_uv, mat.flags);
 	return material_roughness_metallic_from_texels(mat, roughness_tex, metallic_tex);
 }
 
 // AO of BaseMaterial3D (1.0 when disabled). UV1 only: AO on UV2 is not mirrored, and the
 // path tracer only shows AO in debug views since it traces occlusion itself.
-float material_ao(MaterialData mat, MaterialUV muv) {
-	return material_texture_channel(material_uv_sample(mat.ao_texture, muv, mat.flags), mat.ao_texture);
+float material_ao(MaterialData mat, MaterialUV muv, vec2 uv1, vec2 uv2) {
+	return material_texture_channel(material_uv_sample(mat.ao_texture, material_uv_for_slot(mat, RT_MAPPING_AO, muv, uv1, uv2), mat.flags), mat.ao_texture);
 }
 
 // ============================================================================
@@ -230,13 +255,14 @@ float material_ao(MaterialData mat, MaterialUV muv) {
 // Raw emission output of BaseMaterial3D for one hit (before exposure
 // normalization). Mirrors the generated fragment code: the emission texture
 // defaults to black, and the operator combines it with the emission color.
-vec3 material_emission(MaterialData mat, MaterialUV uv1, vec2 mesh_uv2, vec3 world_pos, vec3 world_normal) {
+vec3 material_emission(MaterialData mat, MaterialUV uv1, vec2 mesh_uv1, vec2 mesh_uv2, vec3 world_pos, vec3 world_normal) {
 	vec3 emission_tex = vec3(0.0);
 	if ((mat.flags & RT_MAT_FLAG_HAS_EMISSION_TEX) != 0u) {
 		MaterialUV muv = uv1;
 		if ((mat.flags & RT_MAT_FLAG_EMISSION_UV2) != 0u) {
 			muv = material_uv_channel_from_world(material_uv2_channel(mat), mesh_uv2, world_pos, world_normal);
 		}
+		muv = material_uv_for_slot(mat, RT_MAPPING_EMISSION, muv, mesh_uv1, mesh_uv2);
 		emission_tex = material_uv_sample(mat.emission_texture, muv, mat.flags).rgb;
 	}
 	vec3 emission = (mat.flags & RT_MAT_FLAG_EMISSION_ADD) != 0u

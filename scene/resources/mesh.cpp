@@ -30,6 +30,8 @@
 
 #include "mesh.h"
 
+#include "scene/resources/material.h"
+
 #include "core/math/convex_hull.h"
 #include "core/object/class_db.h"
 #include "core/templates/pair.h"
@@ -2115,6 +2117,13 @@ Error ArrayMesh::lightmap_unwrap_cached(const Transform3D &p_base_transform, flo
 	ERR_FAIL_NULL_V(array_mesh_lightmap_unwrap_callback, ERR_UNCONFIGURED);
 	ERR_FAIL_COND_V_MSG(blend_shapes.size() != 0, ERR_UNAVAILABLE, "Can't unwrap mesh with blend shapes.");
 	ERR_FAIL_COND_V_MSG(p_texel_size <= 0.0f, ERR_PARAMETER_RANGE_ERROR, "Texel size must be greater than 0.");
+
+	for (int i = 0; i < get_surface_count(); i++) {
+		const Ref<BaseMaterial3D> mat = surface_get_material(i);
+		const Array arrays = surface_get_arrays(i);
+		const PackedVector2Array uv2 = arrays[Mesh::ARRAY_TEX_UV2];
+		ERR_FAIL_COND_V_MSG(mat.is_valid() && mat->uses_material_uv2() && !uv2.is_empty(), ERR_UNAVAILABLE, "Lightmap unwrap would overwrite authored secondary material UVs.");
+	}
 
 	LocalVector<float> vertices;
 	LocalVector<float> normals;

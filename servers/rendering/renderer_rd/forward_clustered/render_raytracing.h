@@ -186,7 +186,7 @@ struct alignas(16) RT_MaterialData {
 		uint32_t y : 16;
 	} uv2_scale_xy;
 	uint32_t flags;
-	uint64_t uniform_address; // BDA for custom shader uniform buffer (0 = none).
+	uint64_t uniform_address; // BDA for optional independent UV prefix and/or custom shader uniform buffer.
 	struct { // fp16 triplanar per-axis blend exponents, default 1.0.
 		uint32_t uv1 : 16;
 		uint32_t uv2 : 16;
@@ -438,6 +438,8 @@ enum {
 	RT_MAT_FLAG_UV2_TRIPLANAR_WORLD = 65536u,
 	// Opaque material traced as transparent only because of the instance fade; it ignores material alpha like raster.
 	RT_MAT_FLAG_INSTANCE_FADE = 131072u,
+	RT_MAT_FLAG_INDEPENDENT_UV = 262144u,
+	RT_MAT_FLAG_INDEPENDENT_UV2 = 524288u,
 	// Multi-bit fields fill the top bits so new single-bit flags can grow upward.
 	// Blend class of transparent surfaces (bits 25-27); opaque surfaces leave 0.
 	RT_MAT_BLEND_CLASS_SHIFT = 25u,

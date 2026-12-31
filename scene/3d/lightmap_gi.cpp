@@ -30,6 +30,7 @@
 
 #include "lightmap_gi.h"
 
+#include "scene/resources/material.h"
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
 #include "core/io/config_file.h"
@@ -411,6 +412,12 @@ void LightmapGI::_find_meshes_and_lights(Node *p_at_node, Vector<MeshesFound> &m
 				if (mesh->surface_get_primitive_type(i) != Mesh::PRIMITIVE_TRIANGLES) {
 					continue;
 				}
+				const Ref<BaseMaterial3D> active = mi->get_active_material(i);
+				if (active.is_valid() && active->uses_material_uv2()) {
+					WARN_PRINT(vformat("LightmapGI: skipping mesh '%s' because UV2 is reserved for material texturing.", mi->get_name()));
+					all_have_uv2_and_normal = false;
+					break;
+				}
 				if (!(mesh->surface_get_format(i) & Mesh::ARRAY_FORMAT_TEX_UV2)) {
 					all_have_uv2_and_normal = false;
 					break;
@@ -455,6 +462,16 @@ void LightmapGI::_find_meshes_and_lights(Node *p_at_node, Vector<MeshesFound> &m
 			for (int i = 0; i < bmeshes.size(); i += 2) {
 				Ref<Mesh> mesh = bmeshes[i];
 				if (mesh.is_null()) {
+					continue;
+				}
+
+				bool material_uv2 = false;
+				for (int surface = 0; surface < mesh->get_surface_count(); surface++) {
+					const Ref<BaseMaterial3D> material = mesh->surface_get_material(surface);
+					material_uv2 |= material.is_valid() && material->uses_material_uv2();
+				}
+				if (material_uv2) {
+					WARN_PRINT(vformat("LightmapGI: skipping generated mesh from '%s' because UV2 is reserved for material texturing.", s->get_name()));
 					continue;
 				}
 

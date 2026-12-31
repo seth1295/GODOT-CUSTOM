@@ -90,6 +90,8 @@ struct InstanceMotionData {
 #define RT_MAT_FLAG_UV2_TRIPLANAR 32768u
 #define RT_MAT_FLAG_UV2_TRIPLANAR_WORLD 65536u
 #define RT_MAT_FLAG_INSTANCE_FADE 131072u
+#define RT_MAT_FLAG_INDEPENDENT_UV 262144u
+#define RT_MAT_FLAG_INDEPENDENT_UV2 524288u
 
 // Multi-bit fields fill the top bits so new single-bit flags can grow upward.
 // Blend class of transparent surfaces (bits 25-27). Opaque surfaces leave 0.
@@ -144,6 +146,43 @@ struct MaterialData {
 	uint ao_texture; // AO texture when AO is enabled; 0 (white) otherwise.
 	float emission_indirect; // BaseMaterial3D emission_indirect_energy, see MaterialResult::emission_indirect.
 };
+
+// Independent texture mapping prefix. Identical layout to C++ TextureMappingRecord.
+const uint RT_MAPPING_ALBEDO = 0u;
+const uint RT_MAPPING_NORMAL = 1u;
+const uint RT_MAPPING_ROUGHNESS = 2u;
+const uint RT_MAPPING_METALLIC = 3u;
+const uint RT_MAPPING_AO = 4u;
+const uint RT_MAPPING_EMISSION = 5u;
+const uint RT_MAPPING_PREFIX_SIZE = 192u;
+
+struct RTTextureMapping {
+	vec4 basis;
+	vec2 offset;
+	uint channel;
+	uint sampler_mode;
+};
+
+RTTextureMapping rt_texture_mapping(MaterialData mat, uint slot) {
+	RTTextureMapping m = RTTextureMapping(vec4(1.0, 0.0, 0.0, 1.0), vec2(0.0), 0u, 0u);
+	if ((mat.flags & RT_MAT_FLAG_INDEPENDENT_UV) != 0u && mat.uniform_address != 0ul) {
+		FloatBuffer data = FloatBuffer(mat.uniform_address + uint64_t(slot * 32u));
+		m.basis = vec4(data.v[0], data.v[1], data.v[2], data.v[3]);
+		m.offset = vec2(data.v[4], data.v[5]);
+		Uint32Buffer words = Uint32Buffer(mat.uniform_address + uint64_t(slot * 32u));
+		m.channel = words.v[6];
+		m.sampler_mode = words.v[7];
+	}
+	return m;
+}
+
+vec2 rt_map_texture_uv(RTTextureMapping mapping, vec2 uv1, vec2 uv2) {
+	return mat2(mapping.basis.xy, mapping.basis.zw) * (mapping.channel == 2u ? uv2 : uv1) + mapping.offset;
+}
+
+uint64_t rt_custom_uniform_address(MaterialData mat) {
+	return mat.uniform_address + ((mat.flags & RT_MAT_FLAG_INDEPENDENT_UV) != 0u ? uint64_t(RT_MAPPING_PREFIX_SIZE) : 0ul);
+}
 
 // Bindless index of a MaterialData *_texture.
 uint rt_texture_index(uint p_texture) {

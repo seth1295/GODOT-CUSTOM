@@ -5,6 +5,7 @@
 	</brief_description>
 	<description>
 		This class serves as a default material with a wide variety of rendering features and properties without the need to write shader code. See the tutorial below for details.
+		Each native texture slot can independently select raw UV1 or UV2, scale, rotate (radians), and offset in that order. Selecting [constant TEXTURE_UV_INHERIT] retains the materials shared coordinates, including triplanar mapping. An explicit channel replaces the shared transform. Slot filter and repeat overrides are independent of the UV channel.
 	</description>
 	<tutorials>
 		<link title="Standard Material 3D and ORM Material 3D">$DOCS_URL/tutorials/3d/standard_material_3d.html</link>
@@ -31,6 +32,48 @@
 				Returns the [Texture2D] associated with the specified texture [param param].
 			</description>
 		</method>
+		<method name="get_texture_sampler_filter" qualifiers="const">
+			<return type="int" />
+			<param index="0" name="param" type="int" enum="BaseMaterial3D.TextureParam" />
+			<description>
+				Returns the filter setting for the specified texture slot.
+			</description>
+		</method>
+		<method name="get_texture_sampler_repeat" qualifiers="const">
+			<return type="int" />
+			<param index="0" name="param" type="int" enum="BaseMaterial3D.TextureParam" />
+			<description>
+				Returns the repeat setting for the specified texture slot.
+			</description>
+		</method>
+		<method name="get_texture_uv_channel" qualifiers="const">
+			<return type="int" enum="BaseMaterial3D.TextureUVChannel" />
+			<param index="0" name="param" type="int" enum="BaseMaterial3D.TextureParam" />
+			<description>
+				Returns the channel setting for the specified texture slot.
+			</description>
+		</method>
+		<method name="get_texture_uv_offset" qualifiers="const">
+			<return type="Vector2" />
+			<param index="0" name="param" type="int" enum="BaseMaterial3D.TextureParam" />
+			<description>
+				Returns the offset setting for the specified texture slot.
+			</description>
+		</method>
+		<method name="get_texture_uv_rotation" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="param" type="int" enum="BaseMaterial3D.TextureParam" />
+			<description>
+				Returns the rotation setting for the specified texture slot.
+			</description>
+		</method>
+		<method name="get_texture_uv_scale" qualifiers="const">
+			<return type="Vector2" />
+			<param index="0" name="param" type="int" enum="BaseMaterial3D.TextureParam" />
+			<description>
+				Returns the scale setting for the specified texture slot.
+			</description>
+		</method>
 		<method name="set_feature">
 			<return type="void" />
 			<param index="0" name="feature" type="int" enum="BaseMaterial3D.Feature" />
@@ -53,6 +96,60 @@
 			<param index="1" name="texture" type="Texture2D" />
 			<description>
 				Sets the texture for the slot specified by [param param].
+			</description>
+		</method>
+		<method name="set_texture_sampler_filter">
+			<return type="void" />
+			<param index="0" name="param" type="int" enum="BaseMaterial3D.TextureParam" />
+			<param index="1" name="filter" type="int" />
+			<description>
+				Overrides the filter preset, or inherits the shared filter with [code]-1[/code].
+			</description>
+		</method>
+		<method name="set_texture_sampler_repeat">
+			<return type="void" />
+			<param index="0" name="param" type="int" enum="BaseMaterial3D.TextureParam" />
+			<param index="1" name="repeat" type="int" />
+			<description>
+				Overrides wrapping: [code]-1[/code] inherits, [code]0[/code] clamps, [code]1[/code] repeats.
+			</description>
+		</method>
+		<method name="set_texture_uv_channel">
+			<return type="void" />
+			<param index="0" name="param" type="int" enum="BaseMaterial3D.TextureParam" />
+			<param index="1" name="channel" type="int" enum="BaseMaterial3D.TextureUVChannel" />
+			<description>
+				Selects inherited coordinates, UV1 or UV2.
+			</description>
+		</method>
+		<method name="set_texture_uv_offset">
+			<return type="void" />
+			<param index="0" name="param" type="int" enum="BaseMaterial3D.TextureParam" />
+			<param index="1" name="offset" type="Vector2" />
+			<description>
+				Translates the selected coordinates after scale and rotation.
+			</description>
+		</method>
+		<method name="set_texture_uv_rotation">
+			<return type="void" />
+			<param index="0" name="param" type="int" enum="BaseMaterial3D.TextureParam" />
+			<param index="1" name="rotation" type="float" />
+			<description>
+				Rotates the scaled texture coordinates in radians.
+			</description>
+		</method>
+		<method name="set_texture_uv_scale">
+			<return type="void" />
+			<param index="0" name="param" type="int" enum="BaseMaterial3D.TextureParam" />
+			<param index="1" name="scale" type="Vector2" />
+			<description>
+				Scales the selected raw coordinates before rotation.
+			</description>
+		</method>
+		<method name="uses_material_uv2" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns whether the material reserves UV2 for material texturing. Automatic lightmap unwrapping must not overwrite authored UV2 data used by this material.
 			</description>
 		</method>
 	</methods>
@@ -280,6 +377,348 @@
 			The texture to use as a height map. See also [member heightmap_enabled].
 			For best results, the texture should be normalized (with [member heightmap_scale] reduced to compensate). In [url=https://gimp.org]GIMP[/url], this can be done using [b]Colors &gt; Auto &gt; Equalize[/b]. If the texture only uses a small part of its available range, the parallax effect may look strange, especially when the camera moves.
 			[b]Note:[/b] To reduce memory usage and improve loading times, you may be able to use a lower-resolution heightmap texture as most heightmaps are only comprised of low-frequency data.
+		</member>
+		<member name="mapping_albedo_channel" type="int" setter="set_texture_uv_channel" getter="get_texture_uv_channel" enum="BaseMaterial3D.TextureUVChannel" default="0">
+			Selects inherited coordinates, UV1 or UV2. Applies to the albedo texture slot.
+		</member>
+		<member name="mapping_albedo_filter" type="int" setter="set_texture_sampler_filter" getter="get_texture_sampler_filter" default="-1">
+			Overrides the filter preset, or inherits the shared filter with [code]-1[/code]. Applies to the albedo texture slot.
+		</member>
+		<member name="mapping_albedo_offset" type="Vector2" setter="set_texture_uv_offset" getter="get_texture_uv_offset" default="Vector2(0, 0)">
+			Translates the selected coordinates after scale and rotation. Applies to the albedo texture slot.
+		</member>
+		<member name="mapping_albedo_repeat" type="int" setter="set_texture_sampler_repeat" getter="get_texture_sampler_repeat" default="-1">
+			Overrides wrapping: [code]-1[/code] inherits, [code]0[/code] clamps, [code]1[/code] repeats. Applies to the albedo texture slot.
+		</member>
+		<member name="mapping_albedo_rotation" type="float" setter="set_texture_uv_rotation" getter="get_texture_uv_rotation" default="0.0">
+			Rotates the scaled texture coordinates in radians. Applies to the albedo texture slot.
+		</member>
+		<member name="mapping_albedo_scale" type="Vector2" setter="set_texture_uv_scale" getter="get_texture_uv_scale" default="Vector2(1, 1)">
+			Scales the selected raw coordinates before rotation. Applies to the albedo texture slot.
+		</member>
+		<member name="mapping_ambient_occlusion_channel" type="int" setter="set_texture_uv_channel" getter="get_texture_uv_channel" enum="BaseMaterial3D.TextureUVChannel" default="0">
+			Selects inherited coordinates, UV1 or UV2. Applies to the ambient occlusion texture slot.
+		</member>
+		<member name="mapping_ambient_occlusion_filter" type="int" setter="set_texture_sampler_filter" getter="get_texture_sampler_filter" default="-1">
+			Overrides the filter preset, or inherits the shared filter with [code]-1[/code]. Applies to the ambient occlusion texture slot.
+		</member>
+		<member name="mapping_ambient_occlusion_offset" type="Vector2" setter="set_texture_uv_offset" getter="get_texture_uv_offset" default="Vector2(0, 0)">
+			Translates the selected coordinates after scale and rotation. Applies to the ambient occlusion texture slot.
+		</member>
+		<member name="mapping_ambient_occlusion_repeat" type="int" setter="set_texture_sampler_repeat" getter="get_texture_sampler_repeat" default="-1">
+			Overrides wrapping: [code]-1[/code] inherits, [code]0[/code] clamps, [code]1[/code] repeats. Applies to the ambient occlusion texture slot.
+		</member>
+		<member name="mapping_ambient_occlusion_rotation" type="float" setter="set_texture_uv_rotation" getter="get_texture_uv_rotation" default="0.0">
+			Rotates the scaled texture coordinates in radians. Applies to the ambient occlusion texture slot.
+		</member>
+		<member name="mapping_ambient_occlusion_scale" type="Vector2" setter="set_texture_uv_scale" getter="get_texture_uv_scale" default="Vector2(1, 1)">
+			Scales the selected raw coordinates before rotation. Applies to the ambient occlusion texture slot.
+		</member>
+		<member name="mapping_backlight_channel" type="int" setter="set_texture_uv_channel" getter="get_texture_uv_channel" enum="BaseMaterial3D.TextureUVChannel" default="0">
+			Selects inherited coordinates, UV1 or UV2. Applies to the backlight texture slot.
+		</member>
+		<member name="mapping_backlight_filter" type="int" setter="set_texture_sampler_filter" getter="get_texture_sampler_filter" default="-1">
+			Overrides the filter preset, or inherits the shared filter with [code]-1[/code]. Applies to the backlight texture slot.
+		</member>
+		<member name="mapping_backlight_offset" type="Vector2" setter="set_texture_uv_offset" getter="get_texture_uv_offset" default="Vector2(0, 0)">
+			Translates the selected coordinates after scale and rotation. Applies to the backlight texture slot.
+		</member>
+		<member name="mapping_backlight_repeat" type="int" setter="set_texture_sampler_repeat" getter="get_texture_sampler_repeat" default="-1">
+			Overrides wrapping: [code]-1[/code] inherits, [code]0[/code] clamps, [code]1[/code] repeats. Applies to the backlight texture slot.
+		</member>
+		<member name="mapping_backlight_rotation" type="float" setter="set_texture_uv_rotation" getter="get_texture_uv_rotation" default="0.0">
+			Rotates the scaled texture coordinates in radians. Applies to the backlight texture slot.
+		</member>
+		<member name="mapping_backlight_scale" type="Vector2" setter="set_texture_uv_scale" getter="get_texture_uv_scale" default="Vector2(1, 1)">
+			Scales the selected raw coordinates before rotation. Applies to the backlight texture slot.
+		</member>
+		<member name="mapping_bent_normal_channel" type="int" setter="set_texture_uv_channel" getter="get_texture_uv_channel" enum="BaseMaterial3D.TextureUVChannel" default="0">
+			Selects inherited coordinates, UV1 or UV2. Applies to the bent normal texture slot.
+		</member>
+		<member name="mapping_bent_normal_filter" type="int" setter="set_texture_sampler_filter" getter="get_texture_sampler_filter" default="-1">
+			Overrides the filter preset, or inherits the shared filter with [code]-1[/code]. Applies to the bent normal texture slot.
+		</member>
+		<member name="mapping_bent_normal_offset" type="Vector2" setter="set_texture_uv_offset" getter="get_texture_uv_offset" default="Vector2(0, 0)">
+			Translates the selected coordinates after scale and rotation. Applies to the bent normal texture slot.
+		</member>
+		<member name="mapping_bent_normal_repeat" type="int" setter="set_texture_sampler_repeat" getter="get_texture_sampler_repeat" default="-1">
+			Overrides wrapping: [code]-1[/code] inherits, [code]0[/code] clamps, [code]1[/code] repeats. Applies to the bent normal texture slot.
+		</member>
+		<member name="mapping_bent_normal_rotation" type="float" setter="set_texture_uv_rotation" getter="get_texture_uv_rotation" default="0.0">
+			Rotates the scaled texture coordinates in radians. Applies to the bent normal texture slot.
+		</member>
+		<member name="mapping_bent_normal_scale" type="Vector2" setter="set_texture_uv_scale" getter="get_texture_uv_scale" default="Vector2(1, 1)">
+			Scales the selected raw coordinates before rotation. Applies to the bent normal texture slot.
+		</member>
+		<member name="mapping_clearcoat_channel" type="int" setter="set_texture_uv_channel" getter="get_texture_uv_channel" enum="BaseMaterial3D.TextureUVChannel" default="0">
+			Selects inherited coordinates, UV1 or UV2. Applies to the clearcoat texture slot.
+		</member>
+		<member name="mapping_clearcoat_filter" type="int" setter="set_texture_sampler_filter" getter="get_texture_sampler_filter" default="-1">
+			Overrides the filter preset, or inherits the shared filter with [code]-1[/code]. Applies to the clearcoat texture slot.
+		</member>
+		<member name="mapping_clearcoat_offset" type="Vector2" setter="set_texture_uv_offset" getter="get_texture_uv_offset" default="Vector2(0, 0)">
+			Translates the selected coordinates after scale and rotation. Applies to the clearcoat texture slot.
+		</member>
+		<member name="mapping_clearcoat_repeat" type="int" setter="set_texture_sampler_repeat" getter="get_texture_sampler_repeat" default="-1">
+			Overrides wrapping: [code]-1[/code] inherits, [code]0[/code] clamps, [code]1[/code] repeats. Applies to the clearcoat texture slot.
+		</member>
+		<member name="mapping_clearcoat_rotation" type="float" setter="set_texture_uv_rotation" getter="get_texture_uv_rotation" default="0.0">
+			Rotates the scaled texture coordinates in radians. Applies to the clearcoat texture slot.
+		</member>
+		<member name="mapping_clearcoat_scale" type="Vector2" setter="set_texture_uv_scale" getter="get_texture_uv_scale" default="Vector2(1, 1)">
+			Scales the selected raw coordinates before rotation. Applies to the clearcoat texture slot.
+		</member>
+		<member name="mapping_detail_albedo_channel" type="int" setter="set_texture_uv_channel" getter="get_texture_uv_channel" enum="BaseMaterial3D.TextureUVChannel" default="0">
+			Selects inherited coordinates, UV1 or UV2. Applies to the detail albedo texture slot.
+		</member>
+		<member name="mapping_detail_albedo_filter" type="int" setter="set_texture_sampler_filter" getter="get_texture_sampler_filter" default="-1">
+			Overrides the filter preset, or inherits the shared filter with [code]-1[/code]. Applies to the detail albedo texture slot.
+		</member>
+		<member name="mapping_detail_albedo_offset" type="Vector2" setter="set_texture_uv_offset" getter="get_texture_uv_offset" default="Vector2(0, 0)">
+			Translates the selected coordinates after scale and rotation. Applies to the detail albedo texture slot.
+		</member>
+		<member name="mapping_detail_albedo_repeat" type="int" setter="set_texture_sampler_repeat" getter="get_texture_sampler_repeat" default="-1">
+			Overrides wrapping: [code]-1[/code] inherits, [code]0[/code] clamps, [code]1[/code] repeats. Applies to the detail albedo texture slot.
+		</member>
+		<member name="mapping_detail_albedo_rotation" type="float" setter="set_texture_uv_rotation" getter="get_texture_uv_rotation" default="0.0">
+			Rotates the scaled texture coordinates in radians. Applies to the detail albedo texture slot.
+		</member>
+		<member name="mapping_detail_albedo_scale" type="Vector2" setter="set_texture_uv_scale" getter="get_texture_uv_scale" default="Vector2(1, 1)">
+			Scales the selected raw coordinates before rotation. Applies to the detail albedo texture slot.
+		</member>
+		<member name="mapping_detail_mask_channel" type="int" setter="set_texture_uv_channel" getter="get_texture_uv_channel" enum="BaseMaterial3D.TextureUVChannel" default="0">
+			Selects inherited coordinates, UV1 or UV2. Applies to the detail mask texture slot.
+		</member>
+		<member name="mapping_detail_mask_filter" type="int" setter="set_texture_sampler_filter" getter="get_texture_sampler_filter" default="-1">
+			Overrides the filter preset, or inherits the shared filter with [code]-1[/code]. Applies to the detail mask texture slot.
+		</member>
+		<member name="mapping_detail_mask_offset" type="Vector2" setter="set_texture_uv_offset" getter="get_texture_uv_offset" default="Vector2(0, 0)">
+			Translates the selected coordinates after scale and rotation. Applies to the detail mask texture slot.
+		</member>
+		<member name="mapping_detail_mask_repeat" type="int" setter="set_texture_sampler_repeat" getter="get_texture_sampler_repeat" default="-1">
+			Overrides wrapping: [code]-1[/code] inherits, [code]0[/code] clamps, [code]1[/code] repeats. Applies to the detail mask texture slot.
+		</member>
+		<member name="mapping_detail_mask_rotation" type="float" setter="set_texture_uv_rotation" getter="get_texture_uv_rotation" default="0.0">
+			Rotates the scaled texture coordinates in radians. Applies to the detail mask texture slot.
+		</member>
+		<member name="mapping_detail_mask_scale" type="Vector2" setter="set_texture_uv_scale" getter="get_texture_uv_scale" default="Vector2(1, 1)">
+			Scales the selected raw coordinates before rotation. Applies to the detail mask texture slot.
+		</member>
+		<member name="mapping_detail_normal_channel" type="int" setter="set_texture_uv_channel" getter="get_texture_uv_channel" enum="BaseMaterial3D.TextureUVChannel" default="0">
+			Selects inherited coordinates, UV1 or UV2. Applies to the detail normal texture slot.
+		</member>
+		<member name="mapping_detail_normal_filter" type="int" setter="set_texture_sampler_filter" getter="get_texture_sampler_filter" default="-1">
+			Overrides the filter preset, or inherits the shared filter with [code]-1[/code]. Applies to the detail normal texture slot.
+		</member>
+		<member name="mapping_detail_normal_offset" type="Vector2" setter="set_texture_uv_offset" getter="get_texture_uv_offset" default="Vector2(0, 0)">
+			Translates the selected coordinates after scale and rotation. Applies to the detail normal texture slot.
+		</member>
+		<member name="mapping_detail_normal_repeat" type="int" setter="set_texture_sampler_repeat" getter="get_texture_sampler_repeat" default="-1">
+			Overrides wrapping: [code]-1[/code] inherits, [code]0[/code] clamps, [code]1[/code] repeats. Applies to the detail normal texture slot.
+		</member>
+		<member name="mapping_detail_normal_rotation" type="float" setter="set_texture_uv_rotation" getter="get_texture_uv_rotation" default="0.0">
+			Rotates the scaled texture coordinates in radians. Applies to the detail normal texture slot.
+		</member>
+		<member name="mapping_detail_normal_scale" type="Vector2" setter="set_texture_uv_scale" getter="get_texture_uv_scale" default="Vector2(1, 1)">
+			Scales the selected raw coordinates before rotation. Applies to the detail normal texture slot.
+		</member>
+		<member name="mapping_emission_channel" type="int" setter="set_texture_uv_channel" getter="get_texture_uv_channel" enum="BaseMaterial3D.TextureUVChannel" default="0">
+			Selects inherited coordinates, UV1 or UV2. Applies to the emission texture slot.
+		</member>
+		<member name="mapping_emission_filter" type="int" setter="set_texture_sampler_filter" getter="get_texture_sampler_filter" default="-1">
+			Overrides the filter preset, or inherits the shared filter with [code]-1[/code]. Applies to the emission texture slot.
+		</member>
+		<member name="mapping_emission_offset" type="Vector2" setter="set_texture_uv_offset" getter="get_texture_uv_offset" default="Vector2(0, 0)">
+			Translates the selected coordinates after scale and rotation. Applies to the emission texture slot.
+		</member>
+		<member name="mapping_emission_repeat" type="int" setter="set_texture_sampler_repeat" getter="get_texture_sampler_repeat" default="-1">
+			Overrides wrapping: [code]-1[/code] inherits, [code]0[/code] clamps, [code]1[/code] repeats. Applies to the emission texture slot.
+		</member>
+		<member name="mapping_emission_rotation" type="float" setter="set_texture_uv_rotation" getter="get_texture_uv_rotation" default="0.0">
+			Rotates the scaled texture coordinates in radians. Applies to the emission texture slot.
+		</member>
+		<member name="mapping_emission_scale" type="Vector2" setter="set_texture_uv_scale" getter="get_texture_uv_scale" default="Vector2(1, 1)">
+			Scales the selected raw coordinates before rotation. Applies to the emission texture slot.
+		</member>
+		<member name="mapping_flowmap_channel" type="int" setter="set_texture_uv_channel" getter="get_texture_uv_channel" enum="BaseMaterial3D.TextureUVChannel" default="0">
+			Selects inherited coordinates, UV1 or UV2. Applies to the flowmap texture slot.
+		</member>
+		<member name="mapping_flowmap_filter" type="int" setter="set_texture_sampler_filter" getter="get_texture_sampler_filter" default="-1">
+			Overrides the filter preset, or inherits the shared filter with [code]-1[/code]. Applies to the flowmap texture slot.
+		</member>
+		<member name="mapping_flowmap_offset" type="Vector2" setter="set_texture_uv_offset" getter="get_texture_uv_offset" default="Vector2(0, 0)">
+			Translates the selected coordinates after scale and rotation. Applies to the flowmap texture slot.
+		</member>
+		<member name="mapping_flowmap_repeat" type="int" setter="set_texture_sampler_repeat" getter="get_texture_sampler_repeat" default="-1">
+			Overrides wrapping: [code]-1[/code] inherits, [code]0[/code] clamps, [code]1[/code] repeats. Applies to the flowmap texture slot.
+		</member>
+		<member name="mapping_flowmap_rotation" type="float" setter="set_texture_uv_rotation" getter="get_texture_uv_rotation" default="0.0">
+			Rotates the scaled texture coordinates in radians. Applies to the flowmap texture slot.
+		</member>
+		<member name="mapping_flowmap_scale" type="Vector2" setter="set_texture_uv_scale" getter="get_texture_uv_scale" default="Vector2(1, 1)">
+			Scales the selected raw coordinates before rotation. Applies to the flowmap texture slot.
+		</member>
+		<member name="mapping_heightmap_channel" type="int" setter="set_texture_uv_channel" getter="get_texture_uv_channel" enum="BaseMaterial3D.TextureUVChannel" default="0">
+			Selects inherited coordinates, UV1 or UV2. Applies to the heightmap texture slot.
+		</member>
+		<member name="mapping_heightmap_filter" type="int" setter="set_texture_sampler_filter" getter="get_texture_sampler_filter" default="-1">
+			Overrides the filter preset, or inherits the shared filter with [code]-1[/code]. Applies to the heightmap texture slot.
+		</member>
+		<member name="mapping_heightmap_offset" type="Vector2" setter="set_texture_uv_offset" getter="get_texture_uv_offset" default="Vector2(0, 0)">
+			Translates the selected coordinates after scale and rotation. Applies to the heightmap texture slot.
+		</member>
+		<member name="mapping_heightmap_repeat" type="int" setter="set_texture_sampler_repeat" getter="get_texture_sampler_repeat" default="-1">
+			Overrides wrapping: [code]-1[/code] inherits, [code]0[/code] clamps, [code]1[/code] repeats. Applies to the heightmap texture slot.
+		</member>
+		<member name="mapping_heightmap_rotation" type="float" setter="set_texture_uv_rotation" getter="get_texture_uv_rotation" default="0.0">
+			Rotates the scaled texture coordinates in radians. Applies to the heightmap texture slot.
+		</member>
+		<member name="mapping_heightmap_scale" type="Vector2" setter="set_texture_uv_scale" getter="get_texture_uv_scale" default="Vector2(1, 1)">
+			Scales the selected raw coordinates before rotation. Applies to the heightmap texture slot.
+		</member>
+		<member name="mapping_metallic_channel" type="int" setter="set_texture_uv_channel" getter="get_texture_uv_channel" enum="BaseMaterial3D.TextureUVChannel" default="0">
+			Selects inherited coordinates, UV1 or UV2. Applies to the metallic texture slot.
+		</member>
+		<member name="mapping_metallic_filter" type="int" setter="set_texture_sampler_filter" getter="get_texture_sampler_filter" default="-1">
+			Overrides the filter preset, or inherits the shared filter with [code]-1[/code]. Applies to the metallic texture slot.
+		</member>
+		<member name="mapping_metallic_offset" type="Vector2" setter="set_texture_uv_offset" getter="get_texture_uv_offset" default="Vector2(0, 0)">
+			Translates the selected coordinates after scale and rotation. Applies to the metallic texture slot.
+		</member>
+		<member name="mapping_metallic_repeat" type="int" setter="set_texture_sampler_repeat" getter="get_texture_sampler_repeat" default="-1">
+			Overrides wrapping: [code]-1[/code] inherits, [code]0[/code] clamps, [code]1[/code] repeats. Applies to the metallic texture slot.
+		</member>
+		<member name="mapping_metallic_rotation" type="float" setter="set_texture_uv_rotation" getter="get_texture_uv_rotation" default="0.0">
+			Rotates the scaled texture coordinates in radians. Applies to the metallic texture slot.
+		</member>
+		<member name="mapping_metallic_scale" type="Vector2" setter="set_texture_uv_scale" getter="get_texture_uv_scale" default="Vector2(1, 1)">
+			Scales the selected raw coordinates before rotation. Applies to the metallic texture slot.
+		</member>
+		<member name="mapping_normal_channel" type="int" setter="set_texture_uv_channel" getter="get_texture_uv_channel" enum="BaseMaterial3D.TextureUVChannel" default="0">
+			Selects inherited coordinates, UV1 or UV2. Applies to the normal texture slot.
+		</member>
+		<member name="mapping_normal_filter" type="int" setter="set_texture_sampler_filter" getter="get_texture_sampler_filter" default="-1">
+			Overrides the filter preset, or inherits the shared filter with [code]-1[/code]. Applies to the normal texture slot.
+		</member>
+		<member name="mapping_normal_offset" type="Vector2" setter="set_texture_uv_offset" getter="get_texture_uv_offset" default="Vector2(0, 0)">
+			Translates the selected coordinates after scale and rotation. Applies to the normal texture slot.
+		</member>
+		<member name="mapping_normal_repeat" type="int" setter="set_texture_sampler_repeat" getter="get_texture_sampler_repeat" default="-1">
+			Overrides wrapping: [code]-1[/code] inherits, [code]0[/code] clamps, [code]1[/code] repeats. Applies to the normal texture slot.
+		</member>
+		<member name="mapping_normal_rotation" type="float" setter="set_texture_uv_rotation" getter="get_texture_uv_rotation" default="0.0">
+			Rotates the scaled texture coordinates in radians. Applies to the normal texture slot.
+		</member>
+		<member name="mapping_normal_scale" type="Vector2" setter="set_texture_uv_scale" getter="get_texture_uv_scale" default="Vector2(1, 1)">
+			Scales the selected raw coordinates before rotation. Applies to the normal texture slot.
+		</member>
+		<member name="mapping_orm_channel" type="int" setter="set_texture_uv_channel" getter="get_texture_uv_channel" enum="BaseMaterial3D.TextureUVChannel" default="0">
+			Selects inherited coordinates, UV1 or UV2. Applies to the orm texture slot.
+		</member>
+		<member name="mapping_orm_filter" type="int" setter="set_texture_sampler_filter" getter="get_texture_sampler_filter" default="-1">
+			Overrides the filter preset, or inherits the shared filter with [code]-1[/code]. Applies to the orm texture slot.
+		</member>
+		<member name="mapping_orm_offset" type="Vector2" setter="set_texture_uv_offset" getter="get_texture_uv_offset" default="Vector2(0, 0)">
+			Translates the selected coordinates after scale and rotation. Applies to the orm texture slot.
+		</member>
+		<member name="mapping_orm_repeat" type="int" setter="set_texture_sampler_repeat" getter="get_texture_sampler_repeat" default="-1">
+			Overrides wrapping: [code]-1[/code] inherits, [code]0[/code] clamps, [code]1[/code] repeats. Applies to the orm texture slot.
+		</member>
+		<member name="mapping_orm_rotation" type="float" setter="set_texture_uv_rotation" getter="get_texture_uv_rotation" default="0.0">
+			Rotates the scaled texture coordinates in radians. Applies to the orm texture slot.
+		</member>
+		<member name="mapping_orm_scale" type="Vector2" setter="set_texture_uv_scale" getter="get_texture_uv_scale" default="Vector2(1, 1)">
+			Scales the selected raw coordinates before rotation. Applies to the orm texture slot.
+		</member>
+		<member name="mapping_refraction_channel" type="int" setter="set_texture_uv_channel" getter="get_texture_uv_channel" enum="BaseMaterial3D.TextureUVChannel" default="0">
+			Selects inherited coordinates, UV1 or UV2. Applies to the refraction texture slot.
+		</member>
+		<member name="mapping_refraction_filter" type="int" setter="set_texture_sampler_filter" getter="get_texture_sampler_filter" default="-1">
+			Overrides the filter preset, or inherits the shared filter with [code]-1[/code]. Applies to the refraction texture slot.
+		</member>
+		<member name="mapping_refraction_offset" type="Vector2" setter="set_texture_uv_offset" getter="get_texture_uv_offset" default="Vector2(0, 0)">
+			Translates the selected coordinates after scale and rotation. Applies to the refraction texture slot.
+		</member>
+		<member name="mapping_refraction_repeat" type="int" setter="set_texture_sampler_repeat" getter="get_texture_sampler_repeat" default="-1">
+			Overrides wrapping: [code]-1[/code] inherits, [code]0[/code] clamps, [code]1[/code] repeats. Applies to the refraction texture slot.
+		</member>
+		<member name="mapping_refraction_rotation" type="float" setter="set_texture_uv_rotation" getter="get_texture_uv_rotation" default="0.0">
+			Rotates the scaled texture coordinates in radians. Applies to the refraction texture slot.
+		</member>
+		<member name="mapping_refraction_scale" type="Vector2" setter="set_texture_uv_scale" getter="get_texture_uv_scale" default="Vector2(1, 1)">
+			Scales the selected raw coordinates before rotation. Applies to the refraction texture slot.
+		</member>
+		<member name="mapping_rim_channel" type="int" setter="set_texture_uv_channel" getter="get_texture_uv_channel" enum="BaseMaterial3D.TextureUVChannel" default="0">
+			Selects inherited coordinates, UV1 or UV2. Applies to the rim texture slot.
+		</member>
+		<member name="mapping_rim_filter" type="int" setter="set_texture_sampler_filter" getter="get_texture_sampler_filter" default="-1">
+			Overrides the filter preset, or inherits the shared filter with [code]-1[/code]. Applies to the rim texture slot.
+		</member>
+		<member name="mapping_rim_offset" type="Vector2" setter="set_texture_uv_offset" getter="get_texture_uv_offset" default="Vector2(0, 0)">
+			Translates the selected coordinates after scale and rotation. Applies to the rim texture slot.
+		</member>
+		<member name="mapping_rim_repeat" type="int" setter="set_texture_sampler_repeat" getter="get_texture_sampler_repeat" default="-1">
+			Overrides wrapping: [code]-1[/code] inherits, [code]0[/code] clamps, [code]1[/code] repeats. Applies to the rim texture slot.
+		</member>
+		<member name="mapping_rim_rotation" type="float" setter="set_texture_uv_rotation" getter="get_texture_uv_rotation" default="0.0">
+			Rotates the scaled texture coordinates in radians. Applies to the rim texture slot.
+		</member>
+		<member name="mapping_rim_scale" type="Vector2" setter="set_texture_uv_scale" getter="get_texture_uv_scale" default="Vector2(1, 1)">
+			Scales the selected raw coordinates before rotation. Applies to the rim texture slot.
+		</member>
+		<member name="mapping_roughness_channel" type="int" setter="set_texture_uv_channel" getter="get_texture_uv_channel" enum="BaseMaterial3D.TextureUVChannel" default="0">
+			Selects inherited coordinates, UV1 or UV2. Applies to the roughness texture slot.
+		</member>
+		<member name="mapping_roughness_filter" type="int" setter="set_texture_sampler_filter" getter="get_texture_sampler_filter" default="-1">
+			Overrides the filter preset, or inherits the shared filter with [code]-1[/code]. Applies to the roughness texture slot.
+		</member>
+		<member name="mapping_roughness_offset" type="Vector2" setter="set_texture_uv_offset" getter="get_texture_uv_offset" default="Vector2(0, 0)">
+			Translates the selected coordinates after scale and rotation. Applies to the roughness texture slot.
+		</member>
+		<member name="mapping_roughness_repeat" type="int" setter="set_texture_sampler_repeat" getter="get_texture_sampler_repeat" default="-1">
+			Overrides wrapping: [code]-1[/code] inherits, [code]0[/code] clamps, [code]1[/code] repeats. Applies to the roughness texture slot.
+		</member>
+		<member name="mapping_roughness_rotation" type="float" setter="set_texture_uv_rotation" getter="get_texture_uv_rotation" default="0.0">
+			Rotates the scaled texture coordinates in radians. Applies to the roughness texture slot.
+		</member>
+		<member name="mapping_roughness_scale" type="Vector2" setter="set_texture_uv_scale" getter="get_texture_uv_scale" default="Vector2(1, 1)">
+			Scales the selected raw coordinates before rotation. Applies to the roughness texture slot.
+		</member>
+		<member name="mapping_subsurface_scattering_channel" type="int" setter="set_texture_uv_channel" getter="get_texture_uv_channel" enum="BaseMaterial3D.TextureUVChannel" default="0">
+			Selects inherited coordinates, UV1 or UV2. Applies to the subsurface scattering texture slot.
+		</member>
+		<member name="mapping_subsurface_scattering_filter" type="int" setter="set_texture_sampler_filter" getter="get_texture_sampler_filter" default="-1">
+			Overrides the filter preset, or inherits the shared filter with [code]-1[/code]. Applies to the subsurface scattering texture slot.
+		</member>
+		<member name="mapping_subsurface_scattering_offset" type="Vector2" setter="set_texture_uv_offset" getter="get_texture_uv_offset" default="Vector2(0, 0)">
+			Translates the selected coordinates after scale and rotation. Applies to the subsurface scattering texture slot.
+		</member>
+		<member name="mapping_subsurface_scattering_repeat" type="int" setter="set_texture_sampler_repeat" getter="get_texture_sampler_repeat" default="-1">
+			Overrides wrapping: [code]-1[/code] inherits, [code]0[/code] clamps, [code]1[/code] repeats. Applies to the subsurface scattering texture slot.
+		</member>
+		<member name="mapping_subsurface_scattering_rotation" type="float" setter="set_texture_uv_rotation" getter="get_texture_uv_rotation" default="0.0">
+			Rotates the scaled texture coordinates in radians. Applies to the subsurface scattering texture slot.
+		</member>
+		<member name="mapping_subsurface_scattering_scale" type="Vector2" setter="set_texture_uv_scale" getter="get_texture_uv_scale" default="Vector2(1, 1)">
+			Scales the selected raw coordinates before rotation. Applies to the subsurface scattering texture slot.
+		</member>
+		<member name="mapping_subsurface_transmittance_channel" type="int" setter="set_texture_uv_channel" getter="get_texture_uv_channel" enum="BaseMaterial3D.TextureUVChannel" default="0">
+			Selects inherited coordinates, UV1 or UV2. Applies to the subsurface transmittance texture slot.
+		</member>
+		<member name="mapping_subsurface_transmittance_filter" type="int" setter="set_texture_sampler_filter" getter="get_texture_sampler_filter" default="-1">
+			Overrides the filter preset, or inherits the shared filter with [code]-1[/code]. Applies to the subsurface transmittance texture slot.
+		</member>
+		<member name="mapping_subsurface_transmittance_offset" type="Vector2" setter="set_texture_uv_offset" getter="get_texture_uv_offset" default="Vector2(0, 0)">
+			Translates the selected coordinates after scale and rotation. Applies to the subsurface transmittance texture slot.
+		</member>
+		<member name="mapping_subsurface_transmittance_repeat" type="int" setter="set_texture_sampler_repeat" getter="get_texture_sampler_repeat" default="-1">
+			Overrides wrapping: [code]-1[/code] inherits, [code]0[/code] clamps, [code]1[/code] repeats. Applies to the subsurface transmittance texture slot.
+		</member>
+		<member name="mapping_subsurface_transmittance_rotation" type="float" setter="set_texture_uv_rotation" getter="get_texture_uv_rotation" default="0.0">
+			Rotates the scaled texture coordinates in radians. Applies to the subsurface transmittance texture slot.
+		</member>
+		<member name="mapping_subsurface_transmittance_scale" type="Vector2" setter="set_texture_uv_scale" getter="get_texture_uv_scale" default="Vector2(1, 1)">
+			Scales the selected raw coordinates before rotation. Applies to the subsurface transmittance texture slot.
 		</member>
 		<member name="metallic" type="float" setter="set_metallic" getter="get_metallic" default="0.0">
 			A high value makes the material appear more like a metal. Non-metals use their albedo as the diffuse color and add diffuse to the specular reflection. With non-metals, the reflection appears on top of the albedo color. Metals use their albedo as a multiplier to the specular reflection and set the diffuse color to black resulting in a tinted reflection. Materials work better when fully metal or fully non-metal, values between [code]0[/code] and [code]1[/code] should only be used for blending between metal and non-metal sections. To alter the amount of reflection use [member roughness].
@@ -907,6 +1346,15 @@
 		</constant>
 		<constant name="STENCIL_COMPARE_GREATER_OR_EQUAL" value="6" enum="StencilCompare">
 			Passes the stencil test when the reference value is greater than or equal to the existing stencil value.
+		</constant>
+		<constant name="TEXTURE_UV_INHERIT" value="0" enum="TextureUVChannel">
+			Retain the shared material mapping.
+		</constant>
+		<constant name="TEXTURE_UV_1" value="1" enum="TextureUVChannel">
+			Select raw mesh UV1.
+		</constant>
+		<constant name="TEXTURE_UV_2" value="2" enum="TextureUVChannel">
+			Select raw mesh UV2.
 		</constant>
 	</constants>
 </class>

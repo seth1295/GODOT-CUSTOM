@@ -15,7 +15,7 @@
 //   rt_entry_material(), CustomMaterialUniforms, scene_data_block
 
 rt_mat = rt_entry_material(rt_geometry_idx);
-material = CustomMaterialUniforms(rt_mat.uniform_address);
+material = CustomMaterialUniforms(rt_custom_uniform_address(rt_mat));
 
 // Matrices.
 mat4 rt_view_matrix = transpose(mat4(scene_data_block.data.view_matrix[0],

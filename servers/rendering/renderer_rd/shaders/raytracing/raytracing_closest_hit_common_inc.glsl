@@ -37,7 +37,7 @@ HitData compute_hit_data() {
 #ifdef RT_CUSTOM_HIT_GROUP
 	VertexAttributes attrs = fetch_vertex_attributes(geom, attribs, FETCH_ALL);
 #else
-	uint uv2_fetch = (rt_entry_material_flags(h.geometry_idx) & RT_MAT_FLAG_EMISSION_UV2) != 0u ? FETCH_UV2 : 0u;
+	uint uv2_fetch = (rt_entry_material_flags(h.geometry_idx) & (RT_MAT_FLAG_EMISSION_UV2 | RT_MAT_FLAG_INDEPENDENT_UV2)) != 0u ? FETCH_UV2 : 0u;
 	VertexAttributes attrs = fetch_vertex_attributes(geom, attribs, FETCH_UV | FETCH_TBN | uv2_fetch);
 #endif
 	h.uv = attrs.uv;
