@@ -126,7 +126,8 @@ bool RTFogShadows::prepare(RenderRaytracing *p_raytracing, RTViewportState *p_st
 	uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_STORAGE_BUFFER, 1, p_state->geometry_buffer.is_valid() ? p_state->geometry_buffer : default_buffer));
 	const RID material_buffer = p_raytracing->get_material_buffer();
 	uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_STORAGE_BUFFER, 2, material_buffer.is_valid() ? material_buffer : default_buffer));
-	uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_SAMPLER, 3, RendererRD::MaterialStorage::get_singleton()->sampler_rd_get_default(RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR_WITH_MIPMAPS, RSE::CANVAS_ITEM_TEXTURE_REPEAT_ENABLED)));
+	// Match raytracing_samplers_inc.glsl in the fog shader's descriptor set 1.
+	RendererRD::MaterialStorage::get_singleton()->samplers_rd_get_default().append_uniforms(uniforms, 16);
 	uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_UNIFORM_BUFFER, 4, p_state->fog_shadows_ubo));
 	p_state->fog_shadows_uniform_set = RD::get_singleton()->uniform_set_create(uniforms, _get_shader_rd(), 1, true);
 	if (p_state->fog_shadows_uniform_set.is_null()) {

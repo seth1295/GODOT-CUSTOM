@@ -21,8 +21,6 @@ layout(set = 1, binding = 2, std430) readonly buffer MaterialBuffer {
 
 #include "../raytracing/raytracing_entry_material_inc.glsl"
 
-layout(set = 1, binding = 3) uniform sampler SAMPLER_LINEAR_WITH_MIPMAPS_REPEAT;
-
 layout(set = 1, binding = 4, std140) uniform FogRayQueryParams {
 	mat4 view_to_world;
 	uint frame_index;
@@ -33,6 +31,10 @@ layout(set = 1, binding = 4, std140) uniform FogRayQueryParams {
 fog_ray_query;
 
 layout(set = 2, binding = 0) uniform texture2D bindless_textures[];
+
+#define RT_MATERIAL_SAMPLER_SET 1
+#include "../raytracing/raytracing_samplers_inc.glsl"
+#undef RT_MATERIAL_SAMPLER_SET
 
 #include "../raytracing/raytracing_shadow_query_inc.glsl"
 
