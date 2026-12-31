@@ -73,14 +73,14 @@ def run(binary, root, label, mode, workload, args, renderer="forward_plus"):
         Path(env[k]).mkdir()
     driver="vulkan" if renderer=="forward_plus" else "opengl3"
     cmd=[str(binary),"--path",str(project),"--rendering-method",renderer,"--rendering-driver",driver,
-         "--resolution","1600x900","--audio-driver","Dummy","--disable-vsync",
+         "--fullscreen","--resolution","3440x1440","--audio-driver","Dummy","--disable-vsync",
          "--gpu-profile","--log-file",str(folder/"engine.log"),"--script","res://bench.gd","--","--mode="+mode,
-         "--workload="+workload,"--out="+folder.as_posix(),"--warmup="+str(args.warmup),
-         "--frames="+str(args.frames),"--warmup-seconds="+str(args.warmup_seconds),
+         "--workload="+workload,"--out="+folder.as_posix(),"--warmup-seconds="+str(args.warmup_seconds),
          "--measure-seconds="+str(args.measure_seconds)]
     report={"label":label,"command":cmd,"binary_sha256":sha(binary),"gpu_before":gpu_state(),
             "memory_samples":[],"errors":[]}
     start=time.monotonic()
+    deadline=min(start+args.timeout,getattr(args,"deadline",float("inf")))
     with (folder/"run.log").open("w",encoding="utf-8") as f:
         proc=subprocess.Popen(cmd,env=env,cwd=project,stdout=f,stderr=subprocess.STDOUT)
         while proc.poll() is None:
@@ -88,14 +88,14 @@ def run(binary, root, label, mode, workload, args, renderer="forward_plus"):
             if sample:
                 sample["seconds"]=time.monotonic()-start
                 report["memory_samples"].append(sample)
-            if time.monotonic()-start>args.timeout:
+            if time.monotonic()>=deadline:
                 proc.terminate()
-                try: proc.wait(timeout=10)
+                try: proc.wait(timeout=2)
                 except subprocess.TimeoutExpired:
                     proc.kill();proc.wait()
                 report["errors"].append("timeout")
                 break
-            time.sleep(.5)
+            time.sleep(.25)
         report["exit"]=proc.wait()
     report["gpu_after"]=gpu_state()
     report["seconds"]=time.monotonic()-start
@@ -109,8 +109,8 @@ def run(binary, root, label, mode, workload, args, renderer="forward_plus"):
     try:
         result=json.loads((folder/"frames.json").read_text(encoding="utf-8"))
         rows=result["samples"]
-        if result["size"]!=[1600,900] or len(rows)<args.frames:
-            report["errors"].append("unexpected resolution/frame count")
+        if result["size"]!=[3440,1440] or not result.get("fullscreen") or not rows:
+            report["errors"].append("unexpected fullscreen resolution or empty frame samples")
         if result.get("warmup_seconds",0)<args.warmup_seconds or result.get("measurement_seconds",0)<args.measure_seconds:
             report["errors"].append("minimum timed warmup/measurement not met")
         if result["renderer"]!=renderer or result["driver"]!=driver or result["mode_requested"]!=mode:
@@ -139,6 +139,19 @@ def run(binary, root, label, mode, workload, args, renderer="forward_plus"):
         if renderer=="forward_plus" and (metrics["gpu_ms"]["p50"]<=0 or metrics["render_cpu_ms"]["p50"]<=0):
             report["errors"].append("missing valid CPU/GPU render timers")
         report["metrics"]=metrics
+        if workload=="mixed":
+            report["focused_frame_fraction"]=sum(bool(x.get("focused")) for x in rows)/len(rows)
+            if report["focused_frame_fraction"]<0.95:
+                report["errors"].append("fullscreen foreground not maintained")
+            phases={}
+            for phase in ("static","orbit"):
+                selected=[x for x in rows if x.get("workload_phase")==phase]
+                elapsed=sum(x["frame_ms"] for x in selected)/1000
+                if not selected or elapsed<args.measure_seconds/2-0.5:
+                    report["errors"].append("incomplete "+phase+" segment")
+                else:
+                    phases[phase]={"seconds":elapsed,"frames":len(selected),"frame_ms":stats([x["frame_ms"] for x in selected])}
+            report["workload_segments"]=phases
         report["configuration"]={k:v for k,v in result.items() if k!="samples"}
     except (OSError,ValueError,KeyError,TypeError) as e:
         report["errors"].append("invalid frame evidence: "+str(e))
@@ -158,22 +171,20 @@ def main():
     p.add_argument("--integrated",type=Path,required=True)
     p.add_argument("--out",type=Path,required=True)
     p.add_argument("--repeats",type=int,default=3)
-    p.add_argument("--warmup",type=int,default=120)
-    p.add_argument("--frames",type=int,default=300)
     p.add_argument("--warmup-seconds",type=float,default=30.0)
     p.add_argument("--measure-seconds",type=float,default=60.0)
     p.add_argument("--timeout",type=int,default=900)
     p.add_argument("--plan-only",action="store_true")
     a=p.parse_args()
-    if min(a.repeats,a.warmup,a.frames,a.timeout)<1 or a.warmup_seconds<30 or a.measure_seconds<60: p.error("positive settings and at least 30s warmup / 60s measurement required")
+    if min(a.repeats,a.timeout)<1 or a.warmup_seconds<30 or a.measure_seconds<60: p.error("positive settings and at least 30s warmup / 60s measurement required")
     a.baseline=a.baseline.resolve();a.integrated=a.integrated.resolve()
     a.out=a.out.resolve()
     configs=[("baseline",a.baseline,"raster"),("integrated-off",a.integrated,"raster"),
              ("integrated-on",a.integrated,"rtx")]
     if a.plan_only:
         print(json.dumps({"configs":[(n,str(b),m) for n,b,m in configs],
-                         "workloads":["static","orbit"],"resolution":[1600,900],
-                         "repeats":a.repeats,"warmup":a.warmup,"frames":a.frames,"warmup_seconds":a.warmup_seconds,"measure_seconds":a.measure_seconds},indent=2))
+                         "workloads":["static","orbit"],"resolution":[3440,1440],"fullscreen":True,
+                         "repeats":a.repeats,"warmup_seconds":a.warmup_seconds,"measure_seconds":a.measure_seconds},indent=2))
         return 0
     if not a.baseline.is_file() or not a.integrated.is_file(): p.error("missing engine executable")
     if any(b.name.lower().endswith(".console.exe") for b in (a.baseline,a.integrated)):

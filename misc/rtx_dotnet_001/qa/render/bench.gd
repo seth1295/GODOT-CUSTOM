@@ -8,8 +8,7 @@ var environment := Environment.new()
 var mode := "raster"
 var workload := "static"
 var out := ""
-var warmup := 120
-var frames := 300
+var phase_label: Label
 var warmup_seconds := 30.0
 var measure_seconds := 60.0
 
@@ -84,8 +83,8 @@ func build_scene() -> void:
 
 func pose(seconds: float) -> void:
 	var angle := 0.6
-	if workload == "orbit":
-		angle += seconds * 0.15
+	if workload == "orbit" or (workload == "mixed" and seconds >= measure_seconds * 0.5):
+		angle += (seconds - measure_seconds * 0.5 if workload == "mixed" else seconds) * 0.15
 	camera.position = Vector3(25 * sin(angle), 13, 25 * cos(angle))
 	camera.look_at(Vector3(0, 1, 0))
 
@@ -94,11 +93,9 @@ func run() -> void:
 		if a.begins_with("--mode="): mode = a.trim_prefix("--mode=")
 		if a.begins_with("--workload="): workload = a.trim_prefix("--workload=")
 		if a.begins_with("--out="): out = a.trim_prefix("--out=")
-		if a.begins_with("--warmup="): warmup = int(a.trim_prefix("--warmup="))
-		if a.begins_with("--frames="): frames = int(a.trim_prefix("--frames="))
 		if a.begins_with("--warmup-seconds="): warmup_seconds = float(a.trim_prefix("--warmup-seconds="))
 		if a.begins_with("--measure-seconds="): measure_seconds = float(a.trim_prefix("--measure-seconds="))
-	if mode not in ["raster", "rtx", "dlss", "rtx-dlss"] or workload not in ["static", "orbit"] or out.is_empty() or warmup < 1 or frames < 1 or warmup_seconds < 30.0 or measure_seconds < 60.0:
+	if mode not in ["raster", "rtx", "dlss", "rtx-dlss"] or workload not in ["static", "orbit", "mixed"] or out.is_empty() or warmup_seconds < 8.0 or measure_seconds < 20.0:
 		fail("invalid arguments")
 		return
 	if DisplayServer.get_name() == "headless":
@@ -107,6 +104,11 @@ func run() -> void:
 	Engine.max_fps = 0
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	build_scene()
+	phase_label = Label.new()
+	phase_label.position = Vector2(24,24)
+	phase_label.add_theme_font_size_override("font_size",30)
+	phase_label.text = "RTX QA | " + mode + " | initializing"
+	root.add_child(phase_label)
 	var has_pt := false
 	for p in environment.get_property_list():
 		if p.name == "pathtracing_enabled": has_pt = true
@@ -121,6 +123,7 @@ func run() -> void:
 		environment.set("pathtracing_enabled", wants_rt)
 		environment.set("pathtracing_samples_per_pixel", 1)
 		environment.set("pathtracing_max_bounces", 3)
+	root.scaling_3d_scale = 1.0
 	if wants_dlss:
 		if not ClassDB.class_has_integer_constant("Viewport", "SCALING_3D_MODE_DLSS"):
 			fail("DLSS mode absent")
@@ -134,11 +137,19 @@ func run() -> void:
 	# First completed draw is separate from both warmup and measurement.
 	await process_frame
 	await RenderingServer.frame_post_draw
+	if root.mode != Window.MODE_FULLSCREEN and root.mode != Window.MODE_EXCLUSIVE_FULLSCREEN:
+		fail("fullscreen required")
+		return
+	if root.size != Vector2i(3440,1440) or DisplayServer.screen_get_size(DisplayServer.window_get_current_screen()) != Vector2i(3440,1440):
+		fail("native 3440x1440 display and viewport required: " + str(root.size))
+		return
+	root.grab_focus()
 	var ready_ms := Time.get_ticks_msec()
 	print("RTXQA_FIRST_DRAW engine_ticks_ms=",ready_ms)
 	var warm_start := Time.get_ticks_usec()
 	var warm_frames := 0
-	while warm_frames < warmup or float(Time.get_ticks_usec()-warm_start)/1000000.0 < warmup_seconds:
+	phase_label.text = "RTX QA | " + mode + " | warmup"
+	while float(Time.get_ticks_usec()-warm_start)/1000000.0 < warmup_seconds:
 		pose(float(Time.get_ticks_usec()-warm_start)/1000000.0)
 		await process_frame
 		await RenderingServer.frame_post_draw
@@ -148,15 +159,18 @@ func run() -> void:
 	var samples := []
 	var timestamp_names := PackedStringArray()
 	var measure_start := Time.get_ticks_usec()
+	phase_label.text = "RTX QA | " + mode + " | measuring"
 	var last := measure_start
 	var next_profile := measure_start
-	while samples.size() < frames or float(Time.get_ticks_usec()-measure_start)/1000000.0 < measure_seconds:
+	while float(Time.get_ticks_usec()-measure_start)/1000000.0 < measure_seconds:
 		pose(float(Time.get_ticks_usec()-measure_start)/1000000.0)
 		await process_frame
 		await RenderingServer.frame_post_draw
 		var now := Time.get_ticks_usec()
 		samples.append({
 			"frame": samples.size(),
+			"focused": root.has_focus() and root.visible,
+			"workload_phase": "orbit" if workload == "orbit" or (workload == "mixed" and float(now-measure_start)/1000000.0 >= measure_seconds*0.5) else "static",
 			"frame_ms": (now-last)/1000.0,
 			"render_cpu_ms": RenderingServer.viewport_get_measured_render_time_cpu(rid),
 			"setup_cpu_ms": RenderingServer.get_frame_setup_time_cpu(),
@@ -172,6 +186,7 @@ func run() -> void:
 		last = now
 	var measured_elapsed := float(last-measure_start)/1000000.0
 	print("RTXQA_MEASURE_END seconds=",measured_elapsed," frames=",samples.size())
+	phase_label.text = "RTX QA | " + mode + " | capture"
 	var image := root.get_texture().get_image()
 	if image == null or image.is_empty() or image.save_png(out.path_join("frame.png")) != OK:
 		fail("capture failed")
@@ -191,6 +206,7 @@ func run() -> void:
 		"driver": RenderingServer.get_current_rendering_driver_name(),
 		"adapter": RenderingServer.get_video_adapter_name(),
 		"size": [image.get_width(), image.get_height()],
+		"fullscreen": root.mode == Window.MODE_FULLSCREEN or root.mode == Window.MODE_EXCLUSIVE_FULLSCREEN,
 		"timestamp_names": timestamp_names,
 		"samples": samples
 	}

@@ -66,8 +66,8 @@ for valid process memory accounting.
 python misc/rtx_dotnet_001/qa/run_render.py --baseline D:/GROK/RTX-DotNet-Assignment001-baseline/bin/godot.windows.editor.x86_64.mono.exe --integrated D:/GROK/RTX-DotNet-Assignment001-port/bin/godot.windows.editor.x86_64.mono.exe --out .rtx-build/render-QA
 ```
 
-Default: three repetitions, rotated order; fixed 1600x900, Vulkan Forward+,
-120 warmup frames and 300 samples, static and orbiting camera, same geometry
+Default: three repetitions, rotated order; fixed 3440x1440 fullscreen, Vulkan Forward+,
+30 seconds of warmup and 60 seconds of measurement after the first completed draw, static and orbiting camera, same geometry
 and lighting, one compatibility-renderer smoke. Preserve raw frame data and
 screenshots. Compare p50/p95/p99, not just FPS. GPU profiling is enabled in all
 matched cases; its overhead is part of this workload. CPU render and setup
@@ -105,3 +105,7 @@ Python syntax/command plans tested. SDK archive checksum and allowlisted layout
 tested. GDScript/C# compilation and engine execution require the linked editor
 and generated managed assembly; not yet validated. All failures are recorded
 and must be resolved before final QA. No final acceptance is claimed.
+
+## Completed compact delivery QA
+
+See [DELIVERY_QA.md](DELIVERY_QA.md) for measured results, exceptions and handoff. The compact suite uses run_compact.py; the longer full comparison is not required for this delivery.
