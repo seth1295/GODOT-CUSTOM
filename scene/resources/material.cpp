@@ -2021,6 +2021,92 @@ void fragment() {)";
 
 	code += "}\n";
 
+	// Explicit mappings override the shared UV transform and select the raw mesh UV.
+	// No extra varyings or uniforms are generated for legacy materials.
+	if (mk.mapping_uv1 || mk.mapping_uv2) {
+		String declarations;
+		String vertex_capture;
+		String fragment_mapping;
+		String normal_frames;
+		String primary_frame = "mapping_legacy_frame";
+		const bool mapped_normal = features[FEATURE_NORMAL_MAPPING] && ((mk.mapping_uv1 | mk.mapping_uv2) & (uint32_t(1) << TEXTURE_NORMAL));
+		const bool mapped_bent = features[FEATURE_BENT_NORMAL_MAPPING] && ((mk.mapping_uv1 | mk.mapping_uv2) & (uint32_t(1) << TEXTURE_BENT_NORMAL));
+		const bool mapped_detail = features[FEATURE_DETAIL] && ((mk.mapping_uv1 | mk.mapping_uv2) & (uint32_t(1) << TEXTURE_DETAIL_NORMAL));
+		const bool mapped_frame = mapped_normal || mapped_bent || mapped_detail;
+		if (mk.mapping_uv1) {
+			declarations += "varying vec2 mapping_raw_uv1;\n";
+			vertex_capture += "\n\tmapping_raw_uv1 = UV;\n";
+		}
+		if (mk.mapping_uv2) {
+			declarations += "varying vec2 mapping_raw_uv2;\n";
+			vertex_capture += "\n\tmapping_raw_uv2 = UV2;\n";
+		}
+		for (int i = 0; i < TEXTURE_MAX; i++) {
+			const uint32_t bit = uint32_t(1) << i;
+			if (!((mk.mapping_uv1 | mk.mapping_uv2) & bit)) {
+				continue;
+			}
+			// Height mapping also needs a corresponding tangent frame and parallax displacement.
+			if (i == TEXTURE_HEIGHTMAP) {
+				continue;
+			}
+			const String prefix = "mapping_" + itos(i);
+			const String uv = (mk.mapping_uv2 & bit) ? "mapping_raw_uv2" : "mapping_raw_uv1";
+			const String coord = prefix + "_uv";
+			const String tex = String(shader_names->texture_names[i]);
+			declarations += "uniform vec4 " + prefix + "_basis;\nuniform vec2 " + prefix + "_offset;\n";
+			fragment_mapping += "\n\tvec2 " + coord + " = mat2(" + prefix + "_basis.xy, " + prefix + "_basis.zw) * " + uv + " + " + prefix + "_offset;\n";
+			if ((i == TEXTURE_NORMAL && mapped_normal) || (i == TEXTURE_BENT_NORMAL && mapped_bent) || (i == TEXTURE_DETAIL_NORMAL && mapped_detail)) {
+				normal_frames += "\n\tmat3 " + prefix + "_frame = material_uv_frame(VERTEX, mapping_legacy_frame, " + coord + ", " + prefix + "_basis, " + ((mk.mapping_uv2 & bit) ? "true" : "false") + ");\n";
+			}
+			if (i == TEXTURE_ALBEDO && !flags[FLAG_USE_POINT_SIZE]) {
+				code = code.replace("fwidth(base_uv)", "fwidth(" + coord + ")");
+				code = code.replace("ALPHA_TEXTURE_COORDINATE = UV *", "ALPHA_TEXTURE_COORDINATE = " + coord + " *");
+			}
+			code = code.replace("texture(" + tex + ", base_uv)", "texture(" + tex + ", " + coord + ")");
+			code = code.replace("texture(" + tex + ", base_uv2)", "texture(" + tex + ", " + coord + ")");
+			code = code.replace("triplanar_texture(" + tex + ", uv1_power_normal, uv1_triplanar_pos)", "texture(" + tex + ", " + coord + ")");
+			code = code.replace("triplanar_texture(" + tex + ", uv2_power_normal, uv2_triplanar_pos)", "texture(" + tex + ", " + coord + ")");
+		}
+		if (mapped_frame) {
+			fragment_mapping += "\n\tmat3 mapping_legacy_frame = mat3(TANGENT, BINORMAL, NORMAL);\n";
+			fragment_mapping += normal_frames;
+			if (mapped_normal) {
+				primary_frame = "mapping_" + itos(TEXTURE_NORMAL) + "_frame";
+			} else if (!features[FEATURE_NORMAL_MAPPING] && mapped_detail) {
+				primary_frame = "mapping_" + itos(TEXTURE_DETAIL_NORMAL) + "_frame";
+			} else if (!features[FEATURE_NORMAL_MAPPING] && mapped_bent) {
+				primary_frame = "mapping_" + itos(TEXTURE_BENT_NORMAL) + "_frame";
+			}
+			fragment_mapping += "\tTANGENT = " + primary_frame + "[0];\n\tBINORMAL = " + primary_frame + "[1];\n";
+			declarations += R"(
+vec3 mapping_normal_reorient(vec3 encoded, mat3 from_frame, mat3 to_frame) {
+	vec2 xy = encoded.xy * 2.0 - 1.0;
+	vec3 n = from_frame * vec3(xy, sqrt(max(0.0, 1.0 - dot(xy, xy))));
+	return (transpose(to_frame) * n) * 0.5 + 0.5;
+}
+)";
+			if (features[FEATURE_BENT_NORMAL_MAPPING]) {
+				const String frame = mapped_bent ? "mapping_" + itos(TEXTURE_BENT_NORMAL) + "_frame" : "mapping_legacy_frame";
+				if (frame != primary_frame) {
+					const int begin = code.find("BENT_NORMAL_MAP = ");
+					if (begin >= 0) {
+						const int end = code.find(";", begin);
+						code = code.insert(end + 1, "\n\tBENT_NORMAL_MAP = mapping_normal_reorient(BENT_NORMAL_MAP, " + frame + ", " + primary_frame + ");");
+					}
+				}
+			}
+			if (features[FEATURE_DETAIL]) {
+				const String frame = mapped_detail ? "mapping_" + itos(TEXTURE_DETAIL_NORMAL) + "_frame" : "mapping_legacy_frame";
+				if (frame != primary_frame) {
+					code = code.replace("vec3 detail_norm = mix(NORMAL_MAP, detail_norm_tex.rgb, detail_tex.a);", "vec3 detail_norm = mix(NORMAL_MAP, mapping_normal_reorient(detail_norm_tex.rgb, " + frame + ", " + primary_frame + "), detail_tex.a);");
+				}
+			}
+		}
+		code = code.replace("void vertex() {", declarations + "\nvoid vertex() {" + vertex_capture);
+		code = code.replace("void fragment() {", "void fragment() {" + fragment_mapping);
+	}
+
 	// We must create the shader outside the shader_map_mutex to avoid potential deadlocks with
 	// other tasks in the WorkerThreadPool simultaneously creating materials, which
 	// may also hold the shared shader_map_mutex lock.
@@ -2527,6 +2613,91 @@ Ref<Texture2D> BaseMaterial3D::get_texture_by_name(const StringName &p_name) con
 		}
 	}
 	return Ref<Texture2D>();
+}
+
+BaseMaterial3D::TextureMapping BaseMaterial3D::_get_texture_mapping(TextureParam p_param) const {
+	ERR_FAIL_INDEX_V(p_param, TEXTURE_MAX, TextureMapping());
+	return texture_mappings.is_empty() ? TextureMapping() : texture_mappings[p_param];
+}
+
+void BaseMaterial3D::_update_texture_mapping(TextureParam p_param, const TextureMapping &p_mapping) {
+	ERR_FAIL_INDEX(p_param, TEXTURE_MAX);
+	if (texture_mappings.is_empty()) {
+		texture_mappings.resize(TEXTURE_MAX);
+	}
+	const TextureUVChannel previous = texture_mappings[p_param].channel;
+	texture_mappings.write[p_param] = p_mapping;
+	const String prefix = "mapping_" + itos(p_param);
+	_material_set_param(StringName(prefix + "_channel"), int(p_mapping.channel));
+	const float c = Math::cos(p_mapping.rotation);
+	const float s = Math::sin(p_mapping.rotation);
+	_material_set_param(StringName(prefix + "_basis"), Vector4(c * p_mapping.scale.x, s * p_mapping.scale.x, -s * p_mapping.scale.y, c * p_mapping.scale.y));
+	_material_set_param(StringName(prefix + "_offset"), p_mapping.offset);
+	if (previous != p_mapping.channel) {
+		_queue_shader_change();
+		notify_property_list_changed();
+	}
+	emit_changed();
+}
+
+void BaseMaterial3D::set_texture_uv_channel(TextureParam p_param, TextureUVChannel p_channel) {
+	ERR_FAIL_INDEX(p_param, TEXTURE_MAX);
+	ERR_FAIL_COND(p_channel < TEXTURE_UV_INHERIT || p_channel > TEXTURE_UV_2);
+	TextureMapping mapping = _get_texture_mapping(p_param);
+	if (mapping.channel == p_channel) {
+		return;
+	}
+	mapping.channel = p_channel;
+	_update_texture_mapping(p_param, mapping);
+}
+
+BaseMaterial3D::TextureUVChannel BaseMaterial3D::get_texture_uv_channel(TextureParam p_param) const {
+	return _get_texture_mapping(p_param).channel;
+}
+
+void BaseMaterial3D::set_texture_uv_scale(TextureParam p_param, const Vector2 &p_scale) {
+	ERR_FAIL_INDEX(p_param, TEXTURE_MAX);
+	ERR_FAIL_COND(!p_scale.is_finite());
+	TextureMapping mapping = _get_texture_mapping(p_param);
+	if (mapping.scale == p_scale) {
+		return;
+	}
+	mapping.scale = p_scale;
+	_update_texture_mapping(p_param, mapping);
+}
+
+Vector2 BaseMaterial3D::get_texture_uv_scale(TextureParam p_param) const {
+	return _get_texture_mapping(p_param).scale;
+}
+
+void BaseMaterial3D::set_texture_uv_offset(TextureParam p_param, const Vector2 &p_offset) {
+	ERR_FAIL_INDEX(p_param, TEXTURE_MAX);
+	ERR_FAIL_COND(!p_offset.is_finite());
+	TextureMapping mapping = _get_texture_mapping(p_param);
+	if (mapping.offset == p_offset) {
+		return;
+	}
+	mapping.offset = p_offset;
+	_update_texture_mapping(p_param, mapping);
+}
+
+Vector2 BaseMaterial3D::get_texture_uv_offset(TextureParam p_param) const {
+	return _get_texture_mapping(p_param).offset;
+}
+
+void BaseMaterial3D::set_texture_uv_rotation(TextureParam p_param, float p_rotation) {
+	ERR_FAIL_INDEX(p_param, TEXTURE_MAX);
+	ERR_FAIL_COND(!Math::is_finite(p_rotation));
+	TextureMapping mapping = _get_texture_mapping(p_param);
+	if (mapping.rotation == p_rotation) {
+		return;
+	}
+	mapping.rotation = p_rotation;
+	_update_texture_mapping(p_param, mapping);
+}
+
+float BaseMaterial3D::get_texture_uv_rotation(TextureParam p_param) const {
+	return _get_texture_mapping(p_param).rotation;
 }
 
 void BaseMaterial3D::set_texture_filter(TextureFilter p_filter) {
@@ -3323,7 +3494,7 @@ Shader::Mode BaseMaterial3D::get_shader_mode() const {
 }
 
 void BaseMaterial3D::_bind_methods() {
-	static_assert(sizeof(MaterialKey) == 16, "MaterialKey should be 16 bytes");
+	static_assert(sizeof(MaterialKey) == 24, "MaterialKey should be 24 bytes");
 
 	ClassDB::bind_method(D_METHOD("set_albedo", "albedo"), &BaseMaterial3D::set_albedo);
 	ClassDB::bind_method(D_METHOD("get_albedo"), &BaseMaterial3D::get_albedo);
@@ -3757,6 +3928,95 @@ void BaseMaterial3D::_bind_methods() {
 
 	ADD_PROPERTY(PropertyInfo(Variant::COLOR, "stencil_color", PROPERTY_HINT_NONE), "set_stencil_effect_color", "get_stencil_effect_color");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "stencil_outline_thickness", PROPERTY_HINT_RANGE, "0,1,0.001,or_greater,suffix:m"), "set_stencil_effect_outline_thickness", "get_stencil_effect_outline_thickness");
+
+	ClassDB::bind_method(D_METHOD("set_texture_uv_channel", "param", "channel"), &BaseMaterial3D::set_texture_uv_channel);
+	ClassDB::bind_method(D_METHOD("get_texture_uv_channel", "param"), &BaseMaterial3D::get_texture_uv_channel);
+	ClassDB::bind_method(D_METHOD("set_texture_uv_scale", "param", "scale"), &BaseMaterial3D::set_texture_uv_scale);
+	ClassDB::bind_method(D_METHOD("get_texture_uv_scale", "param"), &BaseMaterial3D::get_texture_uv_scale);
+	ClassDB::bind_method(D_METHOD("set_texture_uv_offset", "param", "offset"), &BaseMaterial3D::set_texture_uv_offset);
+	ClassDB::bind_method(D_METHOD("get_texture_uv_offset", "param"), &BaseMaterial3D::get_texture_uv_offset);
+	ClassDB::bind_method(D_METHOD("set_texture_uv_rotation", "param", "rotation"), &BaseMaterial3D::set_texture_uv_rotation);
+	ClassDB::bind_method(D_METHOD("get_texture_uv_rotation", "param"), &BaseMaterial3D::get_texture_uv_rotation);
+	BIND_ENUM_CONSTANT(TEXTURE_UV_INHERIT);
+	BIND_ENUM_CONSTANT(TEXTURE_UV_1);
+	BIND_ENUM_CONSTANT(TEXTURE_UV_2);
+	ADD_GROUP("Independent UV Mapping", "mapping_");
+	ADD_PROPERTYI(PropertyInfo(Variant::INT, "mapping_albedo_channel", PROPERTY_HINT_ENUM, "Inherit,UV1,UV2"), "set_texture_uv_channel", "get_texture_uv_channel", TEXTURE_ALBEDO);
+	ADD_PROPERTYI(PropertyInfo(Variant::VECTOR2, "mapping_albedo_scale"), "set_texture_uv_scale", "get_texture_uv_scale", TEXTURE_ALBEDO);
+	ADD_PROPERTYI(PropertyInfo(Variant::VECTOR2, "mapping_albedo_offset"), "set_texture_uv_offset", "get_texture_uv_offset", TEXTURE_ALBEDO);
+	ADD_PROPERTYI(PropertyInfo(Variant::FLOAT, "mapping_albedo_rotation"), "set_texture_uv_rotation", "get_texture_uv_rotation", TEXTURE_ALBEDO);
+	ADD_PROPERTYI(PropertyInfo(Variant::INT, "mapping_metallic_channel", PROPERTY_HINT_ENUM, "Inherit,UV1,UV2"), "set_texture_uv_channel", "get_texture_uv_channel", TEXTURE_METALLIC);
+	ADD_PROPERTYI(PropertyInfo(Variant::VECTOR2, "mapping_metallic_scale"), "set_texture_uv_scale", "get_texture_uv_scale", TEXTURE_METALLIC);
+	ADD_PROPERTYI(PropertyInfo(Variant::VECTOR2, "mapping_metallic_offset"), "set_texture_uv_offset", "get_texture_uv_offset", TEXTURE_METALLIC);
+	ADD_PROPERTYI(PropertyInfo(Variant::FLOAT, "mapping_metallic_rotation"), "set_texture_uv_rotation", "get_texture_uv_rotation", TEXTURE_METALLIC);
+	ADD_PROPERTYI(PropertyInfo(Variant::INT, "mapping_roughness_channel", PROPERTY_HINT_ENUM, "Inherit,UV1,UV2"), "set_texture_uv_channel", "get_texture_uv_channel", TEXTURE_ROUGHNESS);
+	ADD_PROPERTYI(PropertyInfo(Variant::VECTOR2, "mapping_roughness_scale"), "set_texture_uv_scale", "get_texture_uv_scale", TEXTURE_ROUGHNESS);
+	ADD_PROPERTYI(PropertyInfo(Variant::VECTOR2, "mapping_roughness_offset"), "set_texture_uv_offset", "get_texture_uv_offset", TEXTURE_ROUGHNESS);
+	ADD_PROPERTYI(PropertyInfo(Variant::FLOAT, "mapping_roughness_rotation"), "set_texture_uv_rotation", "get_texture_uv_rotation", TEXTURE_ROUGHNESS);
+	ADD_PROPERTYI(PropertyInfo(Variant::INT, "mapping_emission_channel", PROPERTY_HINT_ENUM, "Inherit,UV1,UV2"), "set_texture_uv_channel", "get_texture_uv_channel", TEXTURE_EMISSION);
+	ADD_PROPERTYI(PropertyInfo(Variant::VECTOR2, "mapping_emission_scale"), "set_texture_uv_scale", "get_texture_uv_scale", TEXTURE_EMISSION);
+	ADD_PROPERTYI(PropertyInfo(Variant::VECTOR2, "mapping_emission_offset"), "set_texture_uv_offset", "get_texture_uv_offset", TEXTURE_EMISSION);
+	ADD_PROPERTYI(PropertyInfo(Variant::FLOAT, "mapping_emission_rotation"), "set_texture_uv_rotation", "get_texture_uv_rotation", TEXTURE_EMISSION);
+	ADD_PROPERTYI(PropertyInfo(Variant::INT, "mapping_normal_channel", PROPERTY_HINT_ENUM, "Inherit,UV1,UV2"), "set_texture_uv_channel", "get_texture_uv_channel", TEXTURE_NORMAL);
+	ADD_PROPERTYI(PropertyInfo(Variant::VECTOR2, "mapping_normal_scale"), "set_texture_uv_scale", "get_texture_uv_scale", TEXTURE_NORMAL);
+	ADD_PROPERTYI(PropertyInfo(Variant::VECTOR2, "mapping_normal_offset"), "set_texture_uv_offset", "get_texture_uv_offset", TEXTURE_NORMAL);
+	ADD_PROPERTYI(PropertyInfo(Variant::FLOAT, "mapping_normal_rotation"), "set_texture_uv_rotation", "get_texture_uv_rotation", TEXTURE_NORMAL);
+	ADD_PROPERTYI(PropertyInfo(Variant::INT, "mapping_rim_channel", PROPERTY_HINT_ENUM, "Inherit,UV1,UV2"), "set_texture_uv_channel", "get_texture_uv_channel", TEXTURE_RIM);
+	ADD_PROPERTYI(PropertyInfo(Variant::VECTOR2, "mapping_rim_scale"), "set_texture_uv_scale", "get_texture_uv_scale", TEXTURE_RIM);
+	ADD_PROPERTYI(PropertyInfo(Variant::VECTOR2, "mapping_rim_offset"), "set_texture_uv_offset", "get_texture_uv_offset", TEXTURE_RIM);
+	ADD_PROPERTYI(PropertyInfo(Variant::FLOAT, "mapping_rim_rotation"), "set_texture_uv_rotation", "get_texture_uv_rotation", TEXTURE_RIM);
+	ADD_PROPERTYI(PropertyInfo(Variant::INT, "mapping_clearcoat_channel", PROPERTY_HINT_ENUM, "Inherit,UV1,UV2"), "set_texture_uv_channel", "get_texture_uv_channel", TEXTURE_CLEARCOAT);
+	ADD_PROPERTYI(PropertyInfo(Variant::VECTOR2, "mapping_clearcoat_scale"), "set_texture_uv_scale", "get_texture_uv_scale", TEXTURE_CLEARCOAT);
+	ADD_PROPERTYI(PropertyInfo(Variant::VECTOR2, "mapping_clearcoat_offset"), "set_texture_uv_offset", "get_texture_uv_offset", TEXTURE_CLEARCOAT);
+	ADD_PROPERTYI(PropertyInfo(Variant::FLOAT, "mapping_clearcoat_rotation"), "set_texture_uv_rotation", "get_texture_uv_rotation", TEXTURE_CLEARCOAT);
+	ADD_PROPERTYI(PropertyInfo(Variant::INT, "mapping_flowmap_channel", PROPERTY_HINT_ENUM, "Inherit,UV1,UV2"), "set_texture_uv_channel", "get_texture_uv_channel", TEXTURE_FLOWMAP);
+	ADD_PROPERTYI(PropertyInfo(Variant::VECTOR2, "mapping_flowmap_scale"), "set_texture_uv_scale", "get_texture_uv_scale", TEXTURE_FLOWMAP);
+	ADD_PROPERTYI(PropertyInfo(Variant::VECTOR2, "mapping_flowmap_offset"), "set_texture_uv_offset", "get_texture_uv_offset", TEXTURE_FLOWMAP);
+	ADD_PROPERTYI(PropertyInfo(Variant::FLOAT, "mapping_flowmap_rotation"), "set_texture_uv_rotation", "get_texture_uv_rotation", TEXTURE_FLOWMAP);
+	ADD_PROPERTYI(PropertyInfo(Variant::INT, "mapping_ambient_occlusion_channel", PROPERTY_HINT_ENUM, "Inherit,UV1,UV2"), "set_texture_uv_channel", "get_texture_uv_channel", TEXTURE_AMBIENT_OCCLUSION);
+	ADD_PROPERTYI(PropertyInfo(Variant::VECTOR2, "mapping_ambient_occlusion_scale"), "set_texture_uv_scale", "get_texture_uv_scale", TEXTURE_AMBIENT_OCCLUSION);
+	ADD_PROPERTYI(PropertyInfo(Variant::VECTOR2, "mapping_ambient_occlusion_offset"), "set_texture_uv_offset", "get_texture_uv_offset", TEXTURE_AMBIENT_OCCLUSION);
+	ADD_PROPERTYI(PropertyInfo(Variant::FLOAT, "mapping_ambient_occlusion_rotation"), "set_texture_uv_rotation", "get_texture_uv_rotation", TEXTURE_AMBIENT_OCCLUSION);
+	ADD_PROPERTYI(PropertyInfo(Variant::INT, "mapping_heightmap_channel", PROPERTY_HINT_ENUM, "Inherit,UV1,UV2"), "set_texture_uv_channel", "get_texture_uv_channel", TEXTURE_HEIGHTMAP);
+	ADD_PROPERTYI(PropertyInfo(Variant::VECTOR2, "mapping_heightmap_scale"), "set_texture_uv_scale", "get_texture_uv_scale", TEXTURE_HEIGHTMAP);
+	ADD_PROPERTYI(PropertyInfo(Variant::VECTOR2, "mapping_heightmap_offset"), "set_texture_uv_offset", "get_texture_uv_offset", TEXTURE_HEIGHTMAP);
+	ADD_PROPERTYI(PropertyInfo(Variant::FLOAT, "mapping_heightmap_rotation"), "set_texture_uv_rotation", "get_texture_uv_rotation", TEXTURE_HEIGHTMAP);
+	ADD_PROPERTYI(PropertyInfo(Variant::INT, "mapping_subsurface_scattering_channel", PROPERTY_HINT_ENUM, "Inherit,UV1,UV2"), "set_texture_uv_channel", "get_texture_uv_channel", TEXTURE_SUBSURFACE_SCATTERING);
+	ADD_PROPERTYI(PropertyInfo(Variant::VECTOR2, "mapping_subsurface_scattering_scale"), "set_texture_uv_scale", "get_texture_uv_scale", TEXTURE_SUBSURFACE_SCATTERING);
+	ADD_PROPERTYI(PropertyInfo(Variant::VECTOR2, "mapping_subsurface_scattering_offset"), "set_texture_uv_offset", "get_texture_uv_offset", TEXTURE_SUBSURFACE_SCATTERING);
+	ADD_PROPERTYI(PropertyInfo(Variant::FLOAT, "mapping_subsurface_scattering_rotation"), "set_texture_uv_rotation", "get_texture_uv_rotation", TEXTURE_SUBSURFACE_SCATTERING);
+	ADD_PROPERTYI(PropertyInfo(Variant::INT, "mapping_subsurface_transmittance_channel", PROPERTY_HINT_ENUM, "Inherit,UV1,UV2"), "set_texture_uv_channel", "get_texture_uv_channel", TEXTURE_SUBSURFACE_TRANSMITTANCE);
+	ADD_PROPERTYI(PropertyInfo(Variant::VECTOR2, "mapping_subsurface_transmittance_scale"), "set_texture_uv_scale", "get_texture_uv_scale", TEXTURE_SUBSURFACE_TRANSMITTANCE);
+	ADD_PROPERTYI(PropertyInfo(Variant::VECTOR2, "mapping_subsurface_transmittance_offset"), "set_texture_uv_offset", "get_texture_uv_offset", TEXTURE_SUBSURFACE_TRANSMITTANCE);
+	ADD_PROPERTYI(PropertyInfo(Variant::FLOAT, "mapping_subsurface_transmittance_rotation"), "set_texture_uv_rotation", "get_texture_uv_rotation", TEXTURE_SUBSURFACE_TRANSMITTANCE);
+	ADD_PROPERTYI(PropertyInfo(Variant::INT, "mapping_backlight_channel", PROPERTY_HINT_ENUM, "Inherit,UV1,UV2"), "set_texture_uv_channel", "get_texture_uv_channel", TEXTURE_BACKLIGHT);
+	ADD_PROPERTYI(PropertyInfo(Variant::VECTOR2, "mapping_backlight_scale"), "set_texture_uv_scale", "get_texture_uv_scale", TEXTURE_BACKLIGHT);
+	ADD_PROPERTYI(PropertyInfo(Variant::VECTOR2, "mapping_backlight_offset"), "set_texture_uv_offset", "get_texture_uv_offset", TEXTURE_BACKLIGHT);
+	ADD_PROPERTYI(PropertyInfo(Variant::FLOAT, "mapping_backlight_rotation"), "set_texture_uv_rotation", "get_texture_uv_rotation", TEXTURE_BACKLIGHT);
+	ADD_PROPERTYI(PropertyInfo(Variant::INT, "mapping_refraction_channel", PROPERTY_HINT_ENUM, "Inherit,UV1,UV2"), "set_texture_uv_channel", "get_texture_uv_channel", TEXTURE_REFRACTION);
+	ADD_PROPERTYI(PropertyInfo(Variant::VECTOR2, "mapping_refraction_scale"), "set_texture_uv_scale", "get_texture_uv_scale", TEXTURE_REFRACTION);
+	ADD_PROPERTYI(PropertyInfo(Variant::VECTOR2, "mapping_refraction_offset"), "set_texture_uv_offset", "get_texture_uv_offset", TEXTURE_REFRACTION);
+	ADD_PROPERTYI(PropertyInfo(Variant::FLOAT, "mapping_refraction_rotation"), "set_texture_uv_rotation", "get_texture_uv_rotation", TEXTURE_REFRACTION);
+	ADD_PROPERTYI(PropertyInfo(Variant::INT, "mapping_detail_mask_channel", PROPERTY_HINT_ENUM, "Inherit,UV1,UV2"), "set_texture_uv_channel", "get_texture_uv_channel", TEXTURE_DETAIL_MASK);
+	ADD_PROPERTYI(PropertyInfo(Variant::VECTOR2, "mapping_detail_mask_scale"), "set_texture_uv_scale", "get_texture_uv_scale", TEXTURE_DETAIL_MASK);
+	ADD_PROPERTYI(PropertyInfo(Variant::VECTOR2, "mapping_detail_mask_offset"), "set_texture_uv_offset", "get_texture_uv_offset", TEXTURE_DETAIL_MASK);
+	ADD_PROPERTYI(PropertyInfo(Variant::FLOAT, "mapping_detail_mask_rotation"), "set_texture_uv_rotation", "get_texture_uv_rotation", TEXTURE_DETAIL_MASK);
+	ADD_PROPERTYI(PropertyInfo(Variant::INT, "mapping_detail_albedo_channel", PROPERTY_HINT_ENUM, "Inherit,UV1,UV2"), "set_texture_uv_channel", "get_texture_uv_channel", TEXTURE_DETAIL_ALBEDO);
+	ADD_PROPERTYI(PropertyInfo(Variant::VECTOR2, "mapping_detail_albedo_scale"), "set_texture_uv_scale", "get_texture_uv_scale", TEXTURE_DETAIL_ALBEDO);
+	ADD_PROPERTYI(PropertyInfo(Variant::VECTOR2, "mapping_detail_albedo_offset"), "set_texture_uv_offset", "get_texture_uv_offset", TEXTURE_DETAIL_ALBEDO);
+	ADD_PROPERTYI(PropertyInfo(Variant::FLOAT, "mapping_detail_albedo_rotation"), "set_texture_uv_rotation", "get_texture_uv_rotation", TEXTURE_DETAIL_ALBEDO);
+	ADD_PROPERTYI(PropertyInfo(Variant::INT, "mapping_detail_normal_channel", PROPERTY_HINT_ENUM, "Inherit,UV1,UV2"), "set_texture_uv_channel", "get_texture_uv_channel", TEXTURE_DETAIL_NORMAL);
+	ADD_PROPERTYI(PropertyInfo(Variant::VECTOR2, "mapping_detail_normal_scale"), "set_texture_uv_scale", "get_texture_uv_scale", TEXTURE_DETAIL_NORMAL);
+	ADD_PROPERTYI(PropertyInfo(Variant::VECTOR2, "mapping_detail_normal_offset"), "set_texture_uv_offset", "get_texture_uv_offset", TEXTURE_DETAIL_NORMAL);
+	ADD_PROPERTYI(PropertyInfo(Variant::FLOAT, "mapping_detail_normal_rotation"), "set_texture_uv_rotation", "get_texture_uv_rotation", TEXTURE_DETAIL_NORMAL);
+	ADD_PROPERTYI(PropertyInfo(Variant::INT, "mapping_orm_channel", PROPERTY_HINT_ENUM, "Inherit,UV1,UV2"), "set_texture_uv_channel", "get_texture_uv_channel", TEXTURE_ORM);
+	ADD_PROPERTYI(PropertyInfo(Variant::VECTOR2, "mapping_orm_scale"), "set_texture_uv_scale", "get_texture_uv_scale", TEXTURE_ORM);
+	ADD_PROPERTYI(PropertyInfo(Variant::VECTOR2, "mapping_orm_offset"), "set_texture_uv_offset", "get_texture_uv_offset", TEXTURE_ORM);
+	ADD_PROPERTYI(PropertyInfo(Variant::FLOAT, "mapping_orm_rotation"), "set_texture_uv_rotation", "get_texture_uv_rotation", TEXTURE_ORM);
+	ADD_PROPERTYI(PropertyInfo(Variant::INT, "mapping_bent_normal_channel", PROPERTY_HINT_ENUM, "Inherit,UV1,UV2"), "set_texture_uv_channel", "get_texture_uv_channel", TEXTURE_BENT_NORMAL);
+	ADD_PROPERTYI(PropertyInfo(Variant::VECTOR2, "mapping_bent_normal_scale"), "set_texture_uv_scale", "get_texture_uv_scale", TEXTURE_BENT_NORMAL);
+	ADD_PROPERTYI(PropertyInfo(Variant::VECTOR2, "mapping_bent_normal_offset"), "set_texture_uv_offset", "get_texture_uv_offset", TEXTURE_BENT_NORMAL);
+	ADD_PROPERTYI(PropertyInfo(Variant::FLOAT, "mapping_bent_normal_rotation"), "set_texture_uv_rotation", "get_texture_uv_rotation", TEXTURE_BENT_NORMAL);
 
 	BIND_ENUM_CONSTANT(TEXTURE_ALBEDO);
 	BIND_ENUM_CONSTANT(TEXTURE_METALLIC);

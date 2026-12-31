@@ -3388,6 +3388,8 @@ const ShaderLanguage::BuiltinFuncDef ShaderLanguage::builtin_func_defs[] = {
 	{ "textureQueryLevels", TYPE_INT, { TYPE_USAMPLER3D }, { "sampler" }, TAG_GLOBAL, true },
 	{ "textureQueryLevels", TYPE_INT, { TYPE_SAMPLERCUBE }, { "sampler" }, TAG_GLOBAL, true },
 
+	{ "material_uv_frame", TYPE_MAT3, { TYPE_VEC3, TYPE_MAT3, TYPE_VEC2, TYPE_VEC4, TYPE_BOOL }, { "position", "fallback", "uv", "basis", "secondary" }, TAG_GLOBAL, false },
+
 	// dFdx
 
 	{ "dFdx", TYPE_FLOAT, { TYPE_FLOAT, TYPE_VOID }, { "p" }, TAG_GLOBAL, false },
@@ -3614,6 +3616,7 @@ const ShaderLanguage::BuiltinFuncConstArgs ShaderLanguage::builtin_func_const_ar
 };
 
 const ShaderLanguage::BuiltinEntry ShaderLanguage::frag_only_func_defs[] = {
+	{ "material_uv_frame" },
 	{ "dFdx" },
 	{ "dFdxCoarse" },
 	{ "dFdxFine" },
@@ -5659,6 +5662,9 @@ bool ShaderLanguage::_check_node_constness(const Node *p_node) const {
 }
 
 bool ShaderLanguage::_check_restricted_func(const StringName &p_name, const StringName &p_current_function) const {
+	if (p_name == "material_uv_frame" && shader_type_identifier != "spatial") {
+		return true;
+	}
 	int idx = 0;
 
 	while (frag_only_func_defs[idx].name) {
@@ -6492,6 +6498,10 @@ ShaderLanguage::Node *ShaderLanguage::_parse_expression(BlockNode *p_block, cons
 						}
 
 						if (!is_builtin) {
+							if (name == "material_uv_frame" && shader_type_identifier != "spatial") {
+								_set_error("material_uv_frame is only supported in spatial fragment shaders.");
+								return nullptr;
+							}
 							int idx = 0;
 							while (frag_only_func_defs[idx].name) {
 								if (frag_only_func_defs[idx].name == name) {

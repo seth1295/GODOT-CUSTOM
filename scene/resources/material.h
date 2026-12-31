@@ -167,6 +167,12 @@ public:
 		TEXTURE_MAX
 	};
 
+	enum TextureUVChannel {
+		TEXTURE_UV_INHERIT,
+		TEXTURE_UV_1,
+		TEXTURE_UV_2,
+	};
+
 	enum TextureFilter {
 		TEXTURE_FILTER_NEAREST,
 		TEXTURE_FILTER_LINEAR,
@@ -357,6 +363,16 @@ public:
 	};
 
 private:
+	struct TextureMapping {
+		TextureUVChannel channel = TEXTURE_UV_INHERIT;
+		Vector2 scale = Vector2(1, 1);
+		Vector2 offset;
+		float rotation = 0.0f;
+	};
+	Vector<TextureMapping> texture_mappings;
+	TextureMapping _get_texture_mapping(TextureParam p_param) const;
+	void _update_texture_mapping(TextureParam p_param, const TextureMapping &p_mapping);
+
 	struct MaterialKey {
 		// enum values
 		uint64_t texture_filter : Math::get_num_bits(TEXTURE_FILTER_MAX - 1);
@@ -392,6 +408,8 @@ private:
 		// flag bitfield
 		uint32_t feature_mask;
 		uint32_t flags;
+		uint32_t mapping_uv1;
+		uint32_t mapping_uv2;
 
 		MaterialKey() {
 			memset(this, 0, sizeof(MaterialKey));
@@ -460,6 +478,13 @@ private:
 			}
 		}
 
+		for (int i = 0; i < texture_mappings.size(); i++) {
+			if (texture_mappings[i].channel == TEXTURE_UV_1) {
+				mk.mapping_uv1 |= uint32_t(1) << i;
+			} else if (texture_mappings[i].channel == TEXTURE_UV_2) {
+				mk.mapping_uv2 |= uint32_t(1) << i;
+			}
+		}
 		return mk;
 	}
 
@@ -774,6 +799,14 @@ public:
 
 	void set_texture(TextureParam p_param, const Ref<Texture2D> &p_texture);
 	Ref<Texture2D> get_texture(TextureParam p_param) const;
+	void set_texture_uv_channel(TextureParam p_param, TextureUVChannel p_channel);
+	TextureUVChannel get_texture_uv_channel(TextureParam p_param) const;
+	void set_texture_uv_scale(TextureParam p_param, const Vector2 &p_scale);
+	Vector2 get_texture_uv_scale(TextureParam p_param) const;
+	void set_texture_uv_offset(TextureParam p_param, const Vector2 &p_offset);
+	Vector2 get_texture_uv_offset(TextureParam p_param) const;
+	void set_texture_uv_rotation(TextureParam p_param, float p_rotation);
+	float get_texture_uv_rotation(TextureParam p_param) const;
 	// Used only for shader material conversion
 	Ref<Texture2D> get_texture_by_name(const StringName &p_name) const;
 
@@ -898,6 +931,7 @@ public:
 };
 
 VARIANT_ENUM_CAST(BaseMaterial3D::TextureParam)
+VARIANT_ENUM_CAST(BaseMaterial3D::TextureUVChannel)
 VARIANT_ENUM_CAST(BaseMaterial3D::TextureFilter)
 VARIANT_ENUM_CAST(BaseMaterial3D::ShadingMode)
 VARIANT_ENUM_CAST(BaseMaterial3D::Transparency)

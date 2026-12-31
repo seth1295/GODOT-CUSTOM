@@ -802,20 +802,36 @@ void main() {
 	vec3 tangent_space_normal = vec3(0.0, 0.0, 1.0);
 	vec3 final_normal = h.geometry_normal;
 	if ((mat.flags & RT_MAT_FLAG_HAS_NORMAL_MAP) != 0u) {
-		vec3 normal_sample = material_uv_sample(mat.normal_texture, muv, mat.flags).rgb;
+		RTTextureMapping normal_mapping = rt_texture_mapping(mat, RT_MAPPING_NORMAL);
+		if (normal_mapping.channel != 0u) {
+			// Correct normal under non-uniform scale for explicitly mapped normals.
+			GeometryData geom = geometries[h.geometry_idx];
+			if ((geom.flags & FLAG_PROCEDURAL) == 0u) {
+				uint i0, i1, i2;
+				get_triangle_indices(geom, i0, i1, i2);
+				vec3 bary = vec3(1.0 - attribs.x - attribs.y, attribs.x, attribs.y);
+				TBNResult tbn = fetch_tbn(geom, i0, i1, i2, bary);
+				vec3 world_normal = normalize(transpose(mat3(gl_WorldToObjectEXT)) * tbn.normal);
+				h.geometry_normal = rt_side_checked_normal(geom, world_normal, h.is_front_face);
+			}
+			mat3 frame = rt_mapping_triangle_frame(geom, mat3(gl_ObjectToWorldEXT), mat3(h.tangent, h.bitangent, h.geometry_normal), normal_mapping.basis, normal_mapping.channel == 2u);
+			h.tangent = frame[0];
+			h.bitangent = frame[1];
+		}
+		vec3 normal_sample = material_uv_sample(mat.normal_texture, material_uv_for_slot(mat, RT_MAPPING_NORMAL, muv, h.uv, h.uv2), mat.flags).rgb;
 		tangent_space_normal.xy = normal_sample.xy * 2.0 - 1.0;
 		tangent_space_normal.z = sqrt(max(0.0, 1.0 - dot(tangent_space_normal.xy, tangent_space_normal.xy)));
 		final_normal = apply_normal_map(h, tangent_space_normal, mat.normal_map_depth);
 	}
 
 	// Texture sampling.
-	vec4 albedo_tex = material_uv_sample(mat.albedo_texture, muv, mat.flags);
+	vec4 albedo_tex = material_uv_sample(mat.albedo_texture, material_uv_for_slot(mat, RT_MAPPING_ALBEDO, muv, h.uv, h.uv2), mat.flags);
 	vec3 albedo = albedo_tex.rgb * mat.albedo_color.rgb;
-	vec2 roughness_metallic = material_roughness_metallic(mat, muv);
+	vec2 roughness_metallic = material_roughness_metallic(mat, muv, h.uv, h.uv2);
 	float roughness = roughness_metallic.x;
 	float metalness = roughness_metallic.y;
 
-	vec3 emissive = material_emission(mat, muv, h.uv2, h.hit_pos, h.geometry_normal) * scene_data_block.data.emissive_exposure_normalization;
+	vec3 emissive = material_emission(mat, muv, h.uv, h.uv2, h.hit_pos, h.geometry_normal) * scene_data_block.data.emissive_exposure_normalization;
 
 	// Build MaterialResult.
 	MaterialResult m;
@@ -864,7 +880,7 @@ void main() {
 		// VIS 23 (transparency heatmap) shades normally; raygen overrides the image.
 		if (VIS_MODE != 0 && VIS_MODE != 23) {
 			vec2 debug_uv = muv.triplanar ? muv.triplanar_pos.xy : muv.uv;
-			debug_visualize(VIS_MODE, debug_material_inputs(h, m, tangent_space_normal, h.tangent, h.bitangent, debug_uv, material_ao(mat, muv)), m.alpha);
+			debug_visualize(VIS_MODE, debug_material_inputs(h, m, tangent_space_normal, h.tangent, h.bitangent, debug_uv, material_ao(mat, muv, h.uv, h.uv2)), m.alpha);
 			return;
 		}
 	}
@@ -993,8 +1009,10 @@ void main() {
 			world_normal = normalize(mat3(gl_ObjectToWorldEXT) * ah_tbn.normal);
 		}
 
-		MaterialUV muv = material_uv_from_world(mat, geom, fetch_uv(geom, i0, i1, i2, bary), world_pos, world_normal);
-		vec4 albedo_tex = material_uv_sample(mat.albedo_texture, muv, mat.flags);
+		vec2 uv1 = fetch_uv(geom, i0, i1, i2, bary);
+		vec2 uv2 = (mat.flags & RT_MAT_FLAG_INDEPENDENT_UV2) != 0u ? fetch_uv2(geom, i0, i1, i2, bary) : vec2(0.0);
+		MaterialUV muv = material_uv_from_world(mat, geom, uv1, world_pos, world_normal);
+		vec4 albedo_tex = material_uv_sample(mat.albedo_texture, material_uv_for_slot(mat, RT_MAPPING_ALBEDO, muv, uv1, uv2), mat.flags);
 		hit_alpha = albedo_tex.a * mat.albedo_color.a;
 		hit_tint = clamp(albedo_tex.rgb * mat.albedo_color.rgb, vec3(0.0), vec3(1.0));
 	}
@@ -1147,7 +1165,7 @@ void main() {
 	// Resolve custom material uniforms via BDA (assigns file-scope address).
 	uint rt_geometry_idx = RT_HIT_GEOMETRY_IDX;
 	MaterialData rt_mat = rt_entry_material(rt_geometry_idx);
-	_rt_material_address = rt_mat.uniform_address;
+	_rt_material_address = rt_custom_uniform_address(rt_mat);
 
 	// Per-primitive AABB bounds (available when expose_aabb_bounds is enabled).
 	GeometryData rt_geom = geometries[rt_geometry_idx];

@@ -34,6 +34,7 @@
 #include "core/os/os.h"
 #include "core/templates/radix_sort.h"
 #include "core/templates/sort_array.h"
+#include "scene/resources/material.h"
 #include "servers/rendering/renderer_rd/environment/sky.h"
 #include "servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.h"
 #include "servers/rendering/renderer_rd/forward_clustered/scene_shader_raytracing.h"
@@ -3111,17 +3112,107 @@ RTMaterialData *RenderRaytracing::process_material(RID p_material_rid, uint16_t 
 		mat.albedo_color[3] = c.a;
 	}
 
+	// Same six-slot layout in the shaders. Store the prefix only on opted-in materials;
+	// the existing material table and legacy custom UBO layout remain unchanged.
+	struct TextureMappingRecord {
+		float basis[4] = { 1, 0, 0, 1 };
+		float offset[2] = { 0, 0 };
+		uint32_t channel = 0;
+		uint32_t padding = 0;
+	};
+	static_assert(sizeof(TextureMappingRecord) == 32);
+	TextureMappingRecord mappings[6];
+	static_assert(sizeof(mappings) == 192);
+	bool has_mapping = false;
+	bool uses_uv2 = false;
+	if (is_base_material) {
+		using BM = BaseMaterial3D;
+		const BM::TextureParam slots[] = {
+			BM::TEXTURE_ALBEDO, BM::TEXTURE_NORMAL,
+			rt_state.orm ? BM::TEXTURE_ORM : BM::TEXTURE_ROUGHNESS,
+			rt_state.orm ? BM::TEXTURE_ORM : BM::TEXTURE_METALLIC,
+			rt_state.orm ? BM::TEXTURE_ORM : BM::TEXTURE_AMBIENT_OCCLUSION,
+			BM::TEXTURE_EMISSION,
+		};
+		for (int i = 0; i < 6; i++) {
+			const String prefix = "mapping_" + itos(slots[i]);
+			const Variant channel = material_storage->material_get_param(p_material_rid, StringName(prefix + "_channel"));
+			if (channel.get_type() != Variant::INT || int(channel) < BM::TEXTURE_UV_1 || int(channel) > BM::TEXTURE_UV_2) {
+				continue;
+			}
+			const Variant basis = material_storage->material_get_param(p_material_rid, StringName(prefix + "_basis"));
+			const Variant offset = material_storage->material_get_param(p_material_rid, StringName(prefix + "_offset"));
+			if (basis.get_type() != Variant::VECTOR4 || offset.get_type() != Variant::VECTOR2) {
+				continue;
+			}
+			const Vector4 b = basis;
+			const Vector2 o = offset;
+			mappings[i].basis[0] = b.x;
+			mappings[i].basis[1] = b.y;
+			mappings[i].basis[2] = b.z;
+			mappings[i].basis[3] = b.w;
+			mappings[i].offset[0] = o.x;
+			mappings[i].offset[1] = o.y;
+			mappings[i].channel = int(channel);
+			has_mapping = true;
+			uses_uv2 |= mappings[i].channel == BM::TEXTURE_UV_2;
+		}
+	}
 	const bool is_builtin_standard = material_storage->material_is_builtin_standard_3d(p_material_rid);
 	mat_data->is_custom_shader = !is_builtin_standard || material_storage->material_requires_custom_rt_hit_group(p_material_rid);
 
+	// Fixed-function materials need only the mapping prefix; custom shaders append
+	// their existing UBO to it. Both use the same pool allocation/lifetime.
+	auto store_uniforms = [&](const Vector<uint8_t> &p_uniforms) {
+		Vector<uint8_t> data;
+		const uint32_t prefix_size = has_mapping ? sizeof(mappings) : 0;
+		const uint32_t total_size = prefix_size + p_uniforms.size();
+		if (total_size == 0) {
+			if (mat_data->uniform_pool_slot != UINT32_MAX) {
+				mat_ubo_pool_release(mat_data->uniform_pool_slot);
+				mat_data->uniform_pool_slot = UINT32_MAX;
+			}
+			_mat_free_dedicated_buffer(mat_data);
+			return;
+		}
+		if (has_mapping) {
+			data.resize(total_size);
+			memcpy(data.ptrw(), mappings, sizeof(mappings));
+			if (!p_uniforms.is_empty()) {
+				memcpy(data.ptrw() + prefix_size, p_uniforms.ptr(), p_uniforms.size());
+			}
+		} else {
+			data = p_uniforms;
+		}
+		if (total_size <= MAT_UBO_POOL_SLOT_SIZE && mat_data->uniform_pool_slot == UINT32_MAX) {
+			mat_data->uniform_pool_slot = mat_ubo_pool_allocate();
+		}
+		if (total_size <= MAT_UBO_POOL_SLOT_SIZE && mat_data->uniform_pool_slot != UINT32_MAX) {
+			_mat_free_dedicated_buffer(mat_data);
+			mat_ubo_pool_update(mat_data->uniform_pool_slot, data.ptr(), total_size);
+			mat.uniform_address = mat_ubo_pool_get_address(mat_data->uniform_pool_slot);
+		} else {
+			if (mat_data->uniform_pool_slot != UINT32_MAX) {
+				mat_ubo_pool_release(mat_data->uniform_pool_slot);
+				mat_data->uniform_pool_slot = UINT32_MAX;
+			}
+			_mat_free_dedicated_buffer(mat_data);
+			mat_data->uniform_buffer = RD::get_singleton()->storage_buffer_create(total_size, data, 0, RD::BUFFER_CREATION_DEVICE_ADDRESS_BIT);
+			if (mat_data->uniform_buffer.is_valid()) {
+				RD::get_singleton()->set_resource_name(mat_data->uniform_buffer, "RT Material Uniforms");
+				mat.uniform_address = RD::get_singleton()->buffer_get_device_address(mat_data->uniform_buffer);
+			}
+		}
+		if (has_mapping && mat.uniform_address != 0) {
+			mat.flags |= RT_MAT_FLAG_INDEPENDENT_UV;
+			if (uses_uv2) {
+				mat.flags |= RT_MAT_FLAG_INDEPENDENT_UV2;
+			}
+		}
+	};
 	if (!mat_data->is_custom_shader) {
 		mat_data->rt_sbt_offset = 0;
-		// Switched away from a custom shader: uniform storage is dead.
-		if (mat_data->uniform_pool_slot != UINT32_MAX) {
-			mat_ubo_pool_release(mat_data->uniform_pool_slot);
-			mat_data->uniform_pool_slot = UINT32_MAX;
-		}
-		_mat_free_dedicated_buffer(mat_data);
+		store_uniforms(Vector<uint8_t>());
 	} else {
 		uint32_t shader_id = material_storage->material_get_shader_id(p_material_rid);
 		mat_data->rt_sbt_offset = SceneShaderRaytracing::get_singleton()->register_custom_shader(shader_id, p_material_rid);
@@ -3227,47 +3318,9 @@ RTMaterialData *RenderRaytracing::process_material(RID p_material_rid, uint16_t 
 				mat.albedo_texture.index = alpha_idx;
 			}
 
-			// Try the suballoc pool first. Common materials (UBO <= slot size)
-			// just buffer_update an existing slot - O(1), no driver allocation,
-			// no per-frame storage_buffer_create cost.
-			bool used_pool = false;
-			if (cse->uniform_total_size <= MAT_UBO_POOL_SLOT_SIZE) {
-				if (mat_data->uniform_pool_slot == UINT32_MAX) {
-					mat_data->uniform_pool_slot = mat_ubo_pool_allocate();
-				}
-				if (mat_data->uniform_pool_slot != UINT32_MAX) {
-					// Transitioning from a dedicated buffer back into the pool.
-					_mat_free_dedicated_buffer(mat_data);
-					mat_ubo_pool_update(mat_data->uniform_pool_slot, ubo_data.ptr(), cse->uniform_total_size);
-					mat.uniform_address = mat_ubo_pool_get_address(mat_data->uniform_pool_slot);
-					used_pool = true;
-				}
-			}
-
-			if (!used_pool) {
-				// Oversized or pool exhausted: dedicated per-material buffer.
-				// This is the slow path: a per-material storage_buffer_create on
-				// every rebuild. Warn once so it's visible in the log; the fix is
-				// either to shrink the material's uniform footprint below
-				// MAT_UBO_POOL_SLOT_SIZE or to grow the pool slot/capacity.
-				const char *reason = (cse->uniform_total_size > MAT_UBO_POOL_SLOT_SIZE)
-						? "uniform size exceeds slot"
-						: "pool exhausted";
-				WARN_PRINT_ONCE(vformat(
-						"RT Material UBO falling back to dedicated buffer (%s): "
-						"sbt_offset=%u, uniform_total_size=%u, slot_size=%u.",
-						String(reason), mat_data->rt_sbt_offset,
-						cse->uniform_total_size, MAT_UBO_POOL_SLOT_SIZE));
-
-				if (mat_data->uniform_pool_slot != UINT32_MAX) {
-					mat_ubo_pool_release(mat_data->uniform_pool_slot);
-					mat_data->uniform_pool_slot = UINT32_MAX;
-				}
-				_mat_free_dedicated_buffer(mat_data);
-				mat_data->uniform_buffer = RD::get_singleton()->storage_buffer_create(cse->uniform_total_size, ubo_data, 0, RD::BUFFER_CREATION_DEVICE_ADDRESS_BIT);
-				RD::get_singleton()->set_resource_name(mat_data->uniform_buffer, String("RT Material UBO [sbt=") + itos(mat_data->rt_sbt_offset) + "]");
-				mat.uniform_address = RD::get_singleton()->buffer_get_device_address(mat_data->uniform_buffer);
-			}
+			store_uniforms(ubo_data);
+		} else {
+			store_uniforms(Vector<uint8_t>());
 		}
 	}
 

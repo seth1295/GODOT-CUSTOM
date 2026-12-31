@@ -121,6 +121,11 @@ vec4 rt_fwidth(vec4 value) {
 }
 
 /* RT_CUSTOM_TEXTURE_DEFINES */
+mat3 rt_material_uv_frame(vec3 p, mat3 fallback, vec2 uv, vec4 basis, bool secondary) {
+	GeometryData geom = geometries[RT_HIT_GEOMETRY_IDX];
+	return rt_mapping_triangle_frame(geom, mat3(rt_modelview_matrix), fallback, basis, secondary);
+}
+
 /* RT_CUSTOM_FRAGMENT_GLOBALS */
 
 /* RT_CUSTOM_VERTEX_FUNCTION */

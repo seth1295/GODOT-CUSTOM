@@ -10,7 +10,13 @@ vec4 ray_query_surface(uint geometry_idx, uint primitive_id, vec2 candidate_bary
 	vec2 uv = fetch_uv(geom, i0, i1, i2, bary);
 
 	MaterialData mat = rt_entry_material(geometry_idx);
-	uv = uv * mat.uv1_scale.xy + mat.uv1_offset.xy;
+	RTTextureMapping mapping = rt_texture_mapping(mat, RT_MAPPING_ALBEDO);
+	if (mapping.channel != 0u) {
+		vec2 uv2 = mapping.channel == 2u ? fetch_uv2(geom, i0, i1, i2, bary) : vec2(0.0);
+		uv = rt_map_texture_uv(mapping, uv, uv2);
+	} else {
+		uv = uv * mat.uv1_scale.xy + mat.uv1_offset.xy;
+	}
 	vec4 albedo = textureLod(sampler2D(bindless_textures[nonuniformEXT(rt_texture_index(mat.albedo_texture))], SAMPLER_LINEAR_WITH_MIPMAPS_REPEAT), uv, lod);
 	albedo *= mat.albedo_color;
 	albedo.a = rt_entry_alpha(mat, albedo.a, 0.5);

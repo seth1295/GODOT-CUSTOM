@@ -2867,6 +2867,31 @@ Node *ResourceImporterScene::_generate_meshes(Node *p_node, const Dictionary &p_
 				}
 
 				if (bake_lightmaps) {
+					for (int surface = 0; surface < importer_mesh->get_surface_count(); surface++) {
+						const Array arrays = importer_mesh->get_surface_arrays(surface);
+						const PackedVector2Array uv2 = arrays[Mesh::ARRAY_TEX_UV2];
+						if (uv2.is_empty()) {
+							continue;
+						}
+						Ref<BaseMaterial3D> mat = importer_mesh->get_surface_material(surface);
+						if (mat.is_null()) {
+							continue;
+						}
+						bool uses_uv2 = mat->get_flag(BaseMaterial3D::FLAG_AO_ON_UV2) || mat->get_flag(BaseMaterial3D::FLAG_EMISSION_ON_UV2) ||
+								(mat->get_feature(BaseMaterial3D::FEATURE_DETAIL) && mat->get_detail_uv() == BaseMaterial3D::DETAIL_UV_2);
+						for (int slot = 0; slot < BaseMaterial3D::TEXTURE_MAX && !uses_uv2; slot++) {
+							uses_uv2 = mat->get_texture(BaseMaterial3D::TextureParam(slot)).is_valid() &&
+									mat->get_texture_uv_channel(BaseMaterial3D::TextureParam(slot)) == BaseMaterial3D::TEXTURE_UV_2;
+						}
+						if (uses_uv2) {
+							WARN_PRINT(vformat("Mesh '%s': authored secondary material UVs are preserved; automatic lightmap unwrap is disabled for this mesh.", importer_mesh->get_name()));
+							bake_lightmaps = false;
+							break;
+						}
+					}
+				}
+
+				if (bake_lightmaps) {
 					Transform3D xf;
 					Node3D *n = src_mesh_node;
 					while (n) {

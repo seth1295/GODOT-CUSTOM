@@ -2656,6 +2656,87 @@ static inline void _set_material_texture_name(const Ref<Texture2D> &p_texture, c
 	}
 }
 
+// Explicit mappings use glTF's scale, rotation, translation order on raw UVs.
+static int _gltf_texture_coord(const Dictionary &p_info) {
+	const Dictionary extensions = p_info.get("extensions", Dictionary());
+	const Dictionary transform = extensions.get("KHR_texture_transform", Dictionary());
+	return int(transform.get("texCoord", p_info.get("texCoord", 0)));
+}
+
+static void _gltf_apply_mapping(const Ref<BaseMaterial3D> &p_material, BaseMaterial3D::TextureParam p_slot, const Dictionary &p_info, int p_uv1, int p_uv2) {
+	const int coord = _gltf_texture_coord(p_info);
+	if (coord != p_uv1 && coord != p_uv2) {
+		WARN_PRINT(vformat("glTF: Material '%s' texture slot %d references TEXCOORD_%d, outside the two available material UV channels.", p_material->get_name(), p_slot, coord));
+		return;
+	}
+	const Dictionary extensions = p_info.get("extensions", Dictionary());
+	const Dictionary transform = extensions.get("KHR_texture_transform", Dictionary());
+	const Array scale = transform.get("scale", Array());
+	const Array offset = transform.get("offset", Array());
+	const Vector2 mapped_scale = scale.size() == 2 ? Vector2(scale[0], scale[1]) : Vector2(1, 1);
+	const Vector2 mapped_offset = offset.size() == 2 ? Vector2(offset[0], offset[1]) : Vector2();
+	const float rotation = float(transform.get("rotation", 0.0));
+	if (coord == p_uv1 && mapped_scale == Vector2(1, 1) && mapped_offset == Vector2() && rotation == 0.0f) {
+		return;
+	}
+	p_material->set_texture_uv_channel(p_slot, coord == p_uv1 ? BaseMaterial3D::TEXTURE_UV_1 : BaseMaterial3D::TEXTURE_UV_2);
+	if (scale.size() == 2) {
+		p_material->set_texture_uv_scale(p_slot, Vector2(scale[0], scale[1]));
+	}
+	if (offset.size() == 2) {
+		p_material->set_texture_uv_offset(p_slot, Vector2(offset[0], offset[1]));
+	}
+	p_material->set_texture_uv_rotation(p_slot, float(transform.get("rotation", 0.0)));
+}
+
+static void _gltf_export_mapping(const Ref<BaseMaterial3D> &p_material, BaseMaterial3D::TextureParam p_slot, Dictionary &r_info, const Ref<GLTFState> &p_state) {
+	const BaseMaterial3D::TextureUVChannel channel = p_material->get_texture_uv_channel(p_slot);
+	if (channel == BaseMaterial3D::TEXTURE_UV_INHERIT) {
+		return;
+	}
+	r_info.erase("extensions");
+	r_info.erase("texCoord");
+	if (channel == BaseMaterial3D::TEXTURE_UV_2) {
+		r_info["texCoord"] = 1;
+	}
+	Dictionary transform;
+	const Vector2 scale = p_material->get_texture_uv_scale(p_slot);
+	const Vector2 offset = p_material->get_texture_uv_offset(p_slot);
+	const float rotation = p_material->get_texture_uv_rotation(p_slot);
+	if (scale != Vector2(1, 1)) {
+		transform["scale"] = Array{ scale.x, scale.y };
+	}
+	if (offset != Vector2()) {
+		transform["offset"] = Array{ offset.x, offset.y };
+	}
+	if (rotation != 0.0f) {
+		transform["rotation"] = rotation;
+	}
+	if (!transform.is_empty()) {
+		Dictionary extensions;
+		extensions["KHR_texture_transform"] = transform;
+		r_info["extensions"] = extensions;
+		p_state->use_khr_texture_transform = true;
+	}
+}
+
+static bool _gltf_same_mr_mapping(const Ref<BaseMaterial3D> &p_material) {
+	const auto a = BaseMaterial3D::TEXTURE_METALLIC;
+	const auto b = BaseMaterial3D::TEXTURE_ROUGHNESS;
+	const auto ca = p_material->get_texture_uv_channel(a);
+	const auto cb = p_material->get_texture_uv_channel(b);
+	if (ca == BaseMaterial3D::TEXTURE_UV_INHERIT && cb == BaseMaterial3D::TEXTURE_UV_INHERIT) {
+		return true;
+	}
+	const Vector3 shared_scale = p_material->get_uv1_scale();
+	const Vector3 shared_offset = p_material->get_uv1_offset();
+	const auto effective_channel = [](BaseMaterial3D::TextureUVChannel c) { return c == BaseMaterial3D::TEXTURE_UV_INHERIT ? BaseMaterial3D::TEXTURE_UV_1 : c; };
+	return effective_channel(ca) == effective_channel(cb) &&
+			(ca == BaseMaterial3D::TEXTURE_UV_INHERIT ? Vector2(shared_scale.x, shared_scale.y) : p_material->get_texture_uv_scale(a)) == (cb == BaseMaterial3D::TEXTURE_UV_INHERIT ? Vector2(shared_scale.x, shared_scale.y) : p_material->get_texture_uv_scale(b)) &&
+			(ca == BaseMaterial3D::TEXTURE_UV_INHERIT ? Vector2(shared_offset.x, shared_offset.y) : p_material->get_texture_uv_offset(a)) == (cb == BaseMaterial3D::TEXTURE_UV_INHERIT ? Vector2(shared_offset.x, shared_offset.y) : p_material->get_texture_uv_offset(b)) &&
+			(ca == BaseMaterial3D::TEXTURE_UV_INHERIT ? 0.0f : p_material->get_texture_uv_rotation(a)) == (cb == BaseMaterial3D::TEXTURE_UV_INHERIT ? 0.0f : p_material->get_texture_uv_rotation(b));
+}
+
 Error GLTFDocument::_serialize_materials(Ref<GLTFState> p_state) {
 	Array materials;
 	for (int32_t i = 0; i < p_state->materials.size(); i++) {
@@ -2704,6 +2785,7 @@ Error GLTFDocument::_serialize_materials(Ref<GLTFState> p_state) {
 					base_color_tex_dict["extensions"] = extensions;
 					p_state->use_khr_texture_transform = true;
 				}
+				_gltf_export_mapping(base_material, BaseMaterial3D::TEXTURE_ALBEDO, base_color_tex_dict, p_state);
 				metal_rough_dict["baseColorTexture"] = base_color_tex_dict;
 			}
 		}
@@ -2717,6 +2799,7 @@ Error GLTFDocument::_serialize_materials(Ref<GLTFState> p_state) {
 			Ref<Texture2D> original_orm_tex = base_material->get_texture(BaseMaterial3D::TEXTURE_ORM);
 			GLTFTextureIndex orm_texture_index = -1;
 			if (has_ao || has_roughness || has_metalness) {
+				ERR_FAIL_COND_V_MSG(has_roughness && has_metalness && !_gltf_same_mr_mapping(base_material), ERR_UNAVAILABLE, "glTF cannot represent different metallic and roughness mappings in one packed texture.");
 				Ref<Texture2D> roughness_texture = base_material->get_texture(BaseMaterial3D::TEXTURE_ROUGHNESS);
 				BaseMaterial3D::TextureChannel roughness_channel = base_material->get_roughness_texture_channel();
 				Ref<Texture2D> metallic_texture = base_material->get_texture(BaseMaterial3D::TEXTURE_METALLIC);
@@ -2846,6 +2929,7 @@ Error GLTFDocument::_serialize_materials(Ref<GLTFState> p_state) {
 					if (base_material->get_flag(BaseMaterial3D::FLAG_AO_ON_UV2)) {
 						occt["texCoord"] = 1;
 					}
+					_gltf_export_mapping(base_material, original_orm_tex.is_valid() ? BaseMaterial3D::TEXTURE_ORM : BaseMaterial3D::TEXTURE_AMBIENT_OCCLUSION, occt, p_state);
 					mat_dict["occlusionTexture"] = occt;
 				}
 				if (has_roughness || has_metalness) {
@@ -2856,6 +2940,7 @@ Error GLTFDocument::_serialize_materials(Ref<GLTFState> p_state) {
 						mrt["extensions"] = extensions;
 						p_state->use_khr_texture_transform = true;
 					}
+					_gltf_export_mapping(base_material, original_orm_tex.is_valid() ? BaseMaterial3D::TEXTURE_ORM : (has_roughness ? BaseMaterial3D::TEXTURE_ROUGHNESS : BaseMaterial3D::TEXTURE_METALLIC), mrt, p_state);
 					metal_rough_dict["metallicRoughnessTexture"] = mrt;
 				}
 			}
@@ -2900,6 +2985,7 @@ Error GLTFDocument::_serialize_materials(Ref<GLTFState> p_state) {
 			normal_tex_dict["scale"] = base_material->get_normal_scale();
 			if (gltf_texture_index != -1) {
 				normal_tex_dict["index"] = gltf_texture_index;
+				_gltf_export_mapping(base_material, BaseMaterial3D::TEXTURE_NORMAL, normal_tex_dict, p_state);
 				mat_dict["normalTexture"] = normal_tex_dict;
 			}
 		}
@@ -2922,6 +3008,7 @@ Error GLTFDocument::_serialize_materials(Ref<GLTFState> p_state) {
 					if (base_material->get_flag(BaseMaterial3D::FLAG_EMISSION_ON_UV2)) {
 						emissive_tex_dict["texCoord"] = 1;
 					}
+					_gltf_export_mapping(base_material, BaseMaterial3D::TEXTURE_EMISSION, emissive_tex_dict, p_state);
 					mat_dict["emissiveTexture"] = emissive_tex_dict;
 				}
 			}
@@ -2999,7 +3086,9 @@ Error GLTFDocument::_parse_materials(Ref<GLTFState> p_state) {
 			}
 		}
 
-		int primary_texture_coord = -1; // Which UV map to use.
+		const bool legacy_spec_gloss = material_extensions.has("KHR_materials_pbrSpecularGlossiness");
+		Vector<Pair<BaseMaterial3D::TextureParam, Dictionary>> mapping_infos;
+		int primary_texture_coord = -1; // Legacy spec/gloss remapping only.
 		if (material_extensions.has("KHR_materials_pbrSpecularGlossiness")) {
 			WARN_PRINT("Material uses a specular and glossiness workflow. Textures will be converted to roughness and metallic workflow, which may not be 100% accurate.");
 			Dictionary spec_gloss_ext_dict = material_extensions["KHR_materials_pbrSpecularGlossiness"];
@@ -3083,15 +3172,10 @@ Error GLTFDocument::_parse_materials(Ref<GLTFState> p_state) {
 						material->set_flag(BaseMaterial3D::FLAG_USE_TEXTURE_REPEAT, bct_sampler->get_wrap_mode());
 					}
 				}
-				if (base_color_tex_dict.has("texCoord")) {
-					primary_texture_coord = base_color_tex_dict["texCoord"];
-				} else {
-					primary_texture_coord = 0;
-				}
+				mapping_infos.push_back(Pair<BaseMaterial3D::TextureParam, Dictionary>(BaseMaterial3D::TEXTURE_ALBEDO, base_color_tex_dict));
 				if (!metal_rough_dict.has("baseColorFactor")) {
 					material->set_albedo(Color(1, 1, 1));
 				}
-				_set_texture_transform_uv1(base_color_tex_dict, material);
 			}
 
 			if (metal_rough_dict.has("metallicFactor")) {
@@ -3121,14 +3205,8 @@ Error GLTFDocument::_parse_materials(Ref<GLTFState> p_state) {
 						material->set_roughness(1);
 					}
 				}
-				if (metal_rough_tex_dict.has("texCoord")) {
-					const int metal_rough_tex_coord = metal_rough_tex_dict["texCoord"];
-					if (primary_texture_coord == -1) {
-						primary_texture_coord = metal_rough_tex_coord;
-					} else if (metal_rough_tex_coord != primary_texture_coord) {
-						WARN_PRINT("glTF: File uses different UV maps for metallic/roughness and base color textures. Godot does not support this. Using base color texture's UV map only and ignoring metallic/roughness texture's UV map.");
-					}
-				}
+				mapping_infos.push_back(Pair<BaseMaterial3D::TextureParam, Dictionary>(BaseMaterial3D::TEXTURE_METALLIC, metal_rough_tex_dict));
+				mapping_infos.push_back(Pair<BaseMaterial3D::TextureParam, Dictionary>(BaseMaterial3D::TEXTURE_ROUGHNESS, metal_rough_tex_dict));
 			}
 		}
 
@@ -3138,7 +3216,9 @@ Error GLTFDocument::_parse_materials(Ref<GLTFState> p_state) {
 				material->set_texture(BaseMaterial3D::TEXTURE_NORMAL, _get_texture(p_state, normal_tex_dict["index"], TEXTURE_TYPE_NORMAL));
 				material->set_feature(BaseMaterial3D::FEATURE_NORMAL_MAPPING, true);
 			}
-			if (normal_tex_dict.has("texCoord")) {
+			if (!legacy_spec_gloss) {
+				mapping_infos.push_back(Pair<BaseMaterial3D::TextureParam, Dictionary>(BaseMaterial3D::TEXTURE_NORMAL, normal_tex_dict));
+			} else if (normal_tex_dict.has("texCoord")) {
 				const int normal_tex_coord = normal_tex_dict["texCoord"];
 				if (primary_texture_coord == -1) {
 					primary_texture_coord = normal_tex_coord;
@@ -3158,7 +3238,9 @@ Error GLTFDocument::_parse_materials(Ref<GLTFState> p_state) {
 				material->set_ao_texture_channel(BaseMaterial3D::TEXTURE_CHANNEL_RED);
 				material->set_feature(BaseMaterial3D::FEATURE_AMBIENT_OCCLUSION, true);
 			}
-			if (occlusion_tex_dict.has("texCoord")) {
+			if (!legacy_spec_gloss) {
+				mapping_infos.push_back(Pair<BaseMaterial3D::TextureParam, Dictionary>(BaseMaterial3D::TEXTURE_AMBIENT_OCCLUSION, occlusion_tex_dict));
+			} else if (occlusion_tex_dict.has("texCoord")) {
 				int occlusion_tex_coord = occlusion_tex_dict["texCoord"];
 				if (unlikely(primary_texture_coord == -1)) {
 					primary_texture_coord = occlusion_tex_coord;
@@ -3189,7 +3271,9 @@ Error GLTFDocument::_parse_materials(Ref<GLTFState> p_state) {
 					material->set_emission(Color(1, 1, 1));
 				}
 			}
-			if (emissive_tex_dict.has("texCoord")) {
+			if (!legacy_spec_gloss) {
+				mapping_infos.push_back(Pair<BaseMaterial3D::TextureParam, Dictionary>(BaseMaterial3D::TEXTURE_EMISSION, emissive_tex_dict));
+			} else if (emissive_tex_dict.has("texCoord")) {
 				int emissive_tex_coord = emissive_tex_dict["texCoord"];
 				if (unlikely(primary_texture_coord == -1)) {
 					primary_texture_coord = emissive_tex_coord;
@@ -3226,6 +3310,30 @@ Error GLTFDocument::_parse_materials(Ref<GLTFState> p_state) {
 
 		if (material_dict.has("extras")) {
 			_attach_extras_to_meta(material_dict["extras"], material);
+		}
+		if (!legacy_spec_gloss && !mapping_infos.is_empty()) {
+			// Keep ordinary TEXCOORD_0/1 in their original mesh slots. Only remap
+			// when the file references higher channels and remapping was requested.
+			int uv1 = 0;
+			int uv2 = 1;
+			bool has_higher = false;
+			Vector<int> coords;
+			for (const auto &info : mapping_infos) {
+				const int coord = _gltf_texture_coord(info.second);
+				if (!coords.has(coord)) {
+					coords.push_back(coord);
+				}
+				has_higher |= coord > 1;
+			}
+			if (_texture_map_mode == TEXTURE_MAP_MODE_REMAP_TO_STANDARD_MATERIAL && has_higher && coords.size() <= 2) {
+				uv1 = coords[0];
+				uv2 = coords.size() == 2 ? coords[1] : (uv1 == 0 ? 1 : 0);
+				primary_texture_coord = uv1;
+				secondary_texture_coord = uv2;
+			}
+			for (const auto &info : mapping_infos) {
+				_gltf_apply_mapping(material, info.first, info.second, uv1, uv2);
+			}
 		}
 		if (_texture_map_mode == TEXTURE_MAP_MODE_REMAP_TO_STANDARD_MATERIAL) {
 			if (primary_texture_coord != -1) {
