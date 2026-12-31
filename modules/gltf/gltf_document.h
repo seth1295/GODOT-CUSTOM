@@ -200,6 +200,7 @@ private:
 
 	Error _encode_accessors(Ref<GLTFState> p_state);
 	Error _encode_buffer_views(Ref<GLTFState> p_state);
+	static void _gltf_export_mapping(const Ref<BaseMaterial3D> &p_material, BaseMaterial3D::TextureParam p_slot, Dictionary &r_info, const Ref<GLTFState> &p_state);
 	Error _serialize_materials(Ref<GLTFState> p_state);
 	Error _serialize_meshes(Ref<GLTFState> p_state);
 	Error _serialize_nodes(Ref<GLTFState> p_state);
