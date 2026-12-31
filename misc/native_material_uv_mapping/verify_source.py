@@ -52,6 +52,16 @@ for mode, expected in enumerate(("NEAREST_CLAMP", "LINEAR_CLAMP", "NEAREST_WITH_
 assert "sample_material_texture(uint p_texture, vec2 uv, uint mat_flags)" in eval_src
 assert "mapping.sampler_mode" in read(shader+"raytracing_shadow_query_inc.glsl")
 require(True, "12 RTX sampler IDs, procedural overload and alpha/shadow sampling")
+fog = read("servers/rendering/renderer_rd/shaders/environment/volumetric_fog_ray_query_inc.glsl")
+fog_host = read("servers/rendering/renderer_rd/forward_clustered/render_raytracing_fog_shadows.cpp")
+assert "#define RT_MATERIAL_SAMPLER_SET 1" in fog
+assert "#define RT_MATERIAL_SAMPLER_SET 0" in samplers
+assert "|| defined(USE_RAY_QUERY_SHADOWS)" in samplers
+assert fog.index("uniform texture2D bindless_textures[]") < fog.index("raytracing_samplers_inc.glsl") < fog.index("raytracing_shadow_query_inc.glsl")
+assert [int(n) for n in re.findall(r"layout\(set = RT_MATERIAL_SAMPLER_SET, binding = (\d+)\)", samplers)] == list(range(16, 28))
+assert "samplers_rd_get_default().append_uniforms(uniforms, 16)" in fog_host
+assert "binding = 3) uniform sampler" not in fog
+require(True, "fog ray-query sampler visibility and matching descriptor bindings")
 for path in ("drivers/gles3/shaders/scene.glsl", "servers/rendering/renderer_rd/shaders/forward_clustered/scene_forward_clustered.glsl", "servers/rendering/renderer_rd/shaders/forward_mobile/scene_forward_mobile.glsl"):
     assert "mat3 material_uv_frame(vec3 p, mat3 fallback, vec3 uv_channel, vec4 basis)" in read(path)
 assert "rt_mapping_triangle_frame" in read(shader+"raytracing_hit_inc.glsl")
@@ -88,4 +98,4 @@ assert frame((1,0),(2,0)) is None
 require(True, "reference tangent math: identity, mirror, rotated nonuniform scale, degeneracy")
 subprocess.run(["git","-c","core.safecrlf=false","diff","--check","6d3c60945be6b202fbf97fa7c90bb2bb560daf97"],cwd=ROOT,check=True)
 require(True, "full diff whitespace checks")
-print("10 source/reference groups passed; no compiler, renderer, native test or runtime result implied.")
+print("11 source/reference groups passed; no compiler, renderer, native test or runtime result implied.")
