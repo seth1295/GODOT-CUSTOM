@@ -29,6 +29,9 @@ def main():
     project=out/"project"
     csproj=project/"Assignment001.ManagedQA.csproj"
     paths=[editor,debug,release]
+    if editor.name.lower().endswith(".console.exe"):
+        native_editor=editor.with_name(editor.name[:-len(".console.exe")]+".exe")
+        paths.append(native_editor)
     stages=[
         ("restore",["dotnet","restore",csproj,"--configfile",project/"NuGet.Config"]),
         ("build",["dotnet","build",csproj,"--no-restore","--configuration","Debug"]),

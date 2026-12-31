@@ -94,7 +94,7 @@ func run() -> void:
 		if a.begins_with("--out="): out = a.trim_prefix("--out=")
 		if a.begins_with("--warmup="): warmup = int(a.trim_prefix("--warmup="))
 		if a.begins_with("--frames="): frames = int(a.trim_prefix("--frames="))
-	if mode not in ["raster", "rtx"] or workload not in ["static", "orbit"] or out.is_empty() or warmup < 1 or frames < 1:
+	if mode not in ["raster", "rtx", "dlss", "rtx-dlss"] or workload not in ["static", "orbit"] or out.is_empty() or warmup < 1 or frames < 1:
 		fail("invalid arguments")
 		return
 	if DisplayServer.get_name() == "headless":
@@ -108,13 +108,23 @@ func run() -> void:
 		if p.name == "pathtracing_enabled": has_pt = true
 	var rd := RenderingServer.get_rendering_device()
 	var rt_capable := rd != null and rd.has_feature(RenderingDevice.SUPPORTS_RAYTRACING_PIPELINE)
-	if mode == "rtx" and (not has_pt or not rt_capable):
+	var wants_rt := mode in ["rtx", "rtx-dlss"]
+	var wants_dlss := mode in ["dlss", "rtx-dlss"]
+	if wants_rt and (not has_pt or not rt_capable):
 		fail("path tracing unavailable in this build/device")
 		return
 	if has_pt:
-		environment.set("pathtracing_enabled", mode == "rtx")
+		environment.set("pathtracing_enabled", wants_rt)
 		environment.set("pathtracing_samples_per_pixel", 1)
 		environment.set("pathtracing_max_bounces", 3)
+	if wants_dlss:
+		if not ClassDB.class_has_integer_constant("Viewport", "SCALING_3D_MODE_DLSS"):
+			fail("DLSS mode absent")
+			return
+		root.set("scaling_3d_mode", ClassDB.class_get_integer_constant("Viewport", "SCALING_3D_MODE_DLSS"))
+		root.scaling_3d_scale = 0.667
+		if mode == "rtx-dlss":
+			environment.set("pathtracing_denoiser", 1)
 	var rid := root.get_viewport_rid()
 	RenderingServer.viewport_set_measure_render_time(rid, true)
 	for i in warmup:
@@ -155,6 +165,7 @@ func run() -> void:
 		"pathtracing_property": has_pt, "rt_pipeline_capability": rt_capable,
 		"pathtracing_requested": has_pt and bool(environment.get("pathtracing_enabled")),
 		"workload": workload, "warmup": warmup, "frames": frames,
+		"scaling_mode": root.scaling_3d_mode, "scaling_scale": root.scaling_3d_scale,
 		"renderer": RenderingServer.get_current_rendering_method(),
 		"driver": RenderingServer.get_current_rendering_driver_name(),
 		"adapter": RenderingServer.get_video_adapter_name(),

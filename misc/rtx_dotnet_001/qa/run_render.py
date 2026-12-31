@@ -111,15 +111,19 @@ def run(binary, root, label, mode, workload, args, renderer="forward_plus"):
             report["errors"].append("unexpected resolution/frame count")
         if result["renderer"]!=renderer or result["driver"]!=driver or result["mode_requested"]!=mode:
             report["errors"].append("unexpected rendering configuration")
-        if mode=="rtx" and not (result["pathtracing_requested"] and result["rt_pipeline_capability"]):
+        if mode in ("rtx","rtx-dlss") and not (result["pathtracing_requested"] and result["rt_pipeline_capability"]):
             report["errors"].append("RTX request/capability not established")
         # Marker is emitted at the actual path-tracing dispatch site, not just when enabled.
         marker="Pathtracer" in result.get("timestamp_names",[]) or "Pathtracer" in log
         report["pathtracer_dispatch_marker"]=marker
-        if mode=="rtx" and not marker:
+        if mode in ("rtx","rtx-dlss") and not marker:
             report["errors"].append("no path-tracing dispatch evidence")
-        if mode=="raster" and marker:
+        if mode in ("raster","dlss") and marker:
             report["errors"].append("unexpected path-tracing dispatch in raster run")
+        if mode in ("dlss","rtx-dlss"):
+            report["dlss_dispatch_marker"]="DLSS" in result.get("timestamp_names",[]) or any(line.strip().startswith("DLSS:") for line in log.splitlines())
+            if not report["dlss_dispatch_marker"] or abs(result.get("scaling_scale",1)-0.667)>0.01:
+                report["errors"].append("DLSS dispatch/scaling evidence missing")
         if not (folder/"frame.png").is_file():
             report["errors"].append("missing viewport screenshot")
         metrics={}
