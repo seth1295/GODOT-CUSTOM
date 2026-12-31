@@ -59,7 +59,7 @@ def main():
         '<packageSource key="nuget.org"><package pattern="*"/></packageSource></packageSourceMapping></configuration>\n',encoding="utf-8")
     (project/"export_presets.cfg").write_text(
         '[preset.0]\nname="Windows Desktop"\nplatform="Windows Desktop"\nrunnable=true\n'
-        'export_filter="all_resources"\nexport_path=""\n[preset.0.options]\ncustom_template/debug="'+debug.as_posix()+
+        'export_filter="all_resources"\ninclude_filter=""\nexclude_filter=""\nexport_path=""\n[preset.0.options]\ncustom_template/debug="'+debug.as_posix()+
         '"\ncustom_template/release="'+release.as_posix()+'"\nbinary_format/architecture="x86_64"\n'
         'binary_format/embed_pck=false\napplication/modify_resources=false\ndotnet/embed_build_outputs=false\n',encoding="utf-8")
     for kind in ("debug","release"):(out/("export-"+kind)).mkdir()
