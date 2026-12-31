@@ -2695,7 +2695,7 @@ static void _gltf_apply_mapping(const Ref<BaseMaterial3D> &p_material, BaseMater
 	p_material->set_texture_uv_rotation(p_slot, float(transform.get("rotation", 0.0)));
 }
 
-static void _gltf_export_mapping(const Ref<BaseMaterial3D> &p_material, BaseMaterial3D::TextureParam p_slot, Dictionary &r_info, const Ref<GLTFState> &p_state) {
+void GLTFDocument::_gltf_export_mapping(const Ref<BaseMaterial3D> &p_material, BaseMaterial3D::TextureParam p_slot, Dictionary &r_info, const Ref<GLTFState> &p_state) {
 	const BaseMaterial3D::TextureUVChannel channel = p_material->get_texture_uv_channel(p_slot);
 	if (channel == BaseMaterial3D::TEXTURE_UV_INHERIT) {
 		return;
